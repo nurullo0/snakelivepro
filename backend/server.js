@@ -92,6 +92,7 @@ async function yt(ep, params) {
 /* ---------- event classification and de-duplication ---------- */
 const seen = new Map();
 function firstTime(key) { if (!key) return true; if (seen.has(key)) return false; seen.set(key, Date.now()); if (seen.size > 5000) { let i = 0; for (const k of seen.keys()) { seen.delete(k); if (++i > 2500) break; } } return true; }
+const COLOR_RE = /^[!#]?\s*(red|blue|green|yellow|purple|pink|orange|cyan|white|gold|rainbow)[\s!.]*$/i;   /* a chat message that is only a color name */
 function classify(m) {
   const s = m.snippet || {}, a = m.authorDetails || {}, user = String(a.displayName || 'viewer').slice(0, 40);
   const base = { id: m.id, user, channelId: a.channelId || '', at: s.publishedAt || '' };
@@ -103,7 +104,7 @@ function classify(m) {
     case 'giftMembershipReceivedEvent': return { ...base, kind: 'gift_membership_received', key: m.id };
     case 'newSponsorEvent': return { ...base, kind: 'new_member', level: (s.newSponsorDetails || {}).memberLevelName || '', key: m.id };
     case 'memberMilestoneChatEvent': return { ...base, kind: 'member_milestone', months: (s.memberMilestoneChatDetails || {}).memberMonth || 0, key: m.id };
-    case 'textMessageEvent': { const t = String((s.textMessageDetails || {}).messageText || '').trim(); return /^![a-z0-9]{1,20}$/i.test(t) ? { ...base, kind: 'chat_command', text: t.toLowerCase(), key: m.id } : null; }
+    case 'textMessageEvent': { const t = String((s.textMessageDetails || {}).messageText || '').trim(); const cm = COLOR_RE.exec(t); if (cm) return { ...base, kind: 'chat_color', color: cm[1].toLowerCase(), key: m.id }; return /^![a-z0-9]{1,20}$/i.test(t) ? { ...base, kind: 'chat_command', text: t.toLowerCase(), key: m.id } : null; }
     case 'chatEndedEvent': return { kind: 'chat_ended', key: m.id };
     default: return null;
   }
