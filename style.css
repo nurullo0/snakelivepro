@@ -58,3 +58,17 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Balo
 #dpad button{border:3px solid #444;border-radius:24px;background:#1e1e1e;color:#fff;font-size:56px;line-height:1;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;transition:background .08s,border-color .08s,transform .08s}
 #dpad button.press,#dpad button:active{background:#8c8c8c;border-color:#e6e6e6;transform:scale(.94)}
 #btnU{grid-area:1/2}#btnL{grid-area:2/1}#btnP{grid-area:2/2;background:#12301a;border-color:#2e7d45;font-size:48px}#btnR{grid-area:2/3}#btnD{grid-area:3/2}
+
+/* camera box: a looping video file is not mirrored like the webcam */
+#cam.vf video{transform:none}
+/* gift cards are hidden by default (turn them on in Game settings when gifts are available); the rules banner takes their place */
+#rules{display:none;left:105px;top:290px;width:868px;height:214px;box-sizing:border-box;padding:14px 22px;border:4px solid var(--gold);border-radius:22px;background:linear-gradient(135deg,#1c1030,#0d1a30);animation:glow 2.4s ease-in-out infinite}
+.nogifts #rules{display:block}.nogifts #gtxt,.nogifts #cards{display:none}.nogifts #likes{left:105px;width:868px}
+#rules .r1{font-size:33px;font-weight:900;line-height:1.22;color:#fff}#rules .r2{margin-top:10px;font-size:36px;font-weight:900;color:#9dff8a}
+#rules b{text-shadow:0 0 10px currentColor}
+.cw-red{color:#ff3b3b}.cw-blue{color:#4aa8ff}.cw-green{color:#3dff6a}.cw-yellow{color:#ffe629}.cw-pink{color:#ff6fc8}.cw-purple{color:#b96bff}.cw-gold{color:#ffc400}
+.cw-rainbow{background:linear-gradient(90deg,#f33,#fc3,#3f5,#3cf,#96f,#f6c);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
+@keyframes glow{0%,100%{box-shadow:0 0 10px #ffd23f66}50%{box-shadow:0 0 28px #ffd23fcc}}
+/* short notice when a viewer changes the snake color */
+#ctoast{display:none;left:105px;top:530px;width:868px;height:70px;align-items:center;justify-content:center;font-size:38px;font-weight:900;border-radius:18px;background:#000c;border:4px solid #fff;z-index:3;white-space:nowrap;overflow:hidden}
+#ctoast.rb{border-image:linear-gradient(90deg,#f33,#fc3,#3f5,#3cf,#96f,#f6c) 1}
