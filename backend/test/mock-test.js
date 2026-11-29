@@ -26,7 +26,10 @@ const mock = http.createServer((req, res) => {
       item('m1', 'membershipGiftingEvent', { membershipGiftingDetails: { giftMembershipsCount: 5 } }),
       item('n1', 'newSponsorEvent', { newSponsorDetails: { memberLevelName: 'Gold' } }),
       item('t1', 'textMessageEvent', { textMessageDetails: { messageText: '!zorro' } }),
-      item('t2', 'textMessageEvent', { textMessageDetails: { messageText: 'hello everyone' } })] });
+      item('t2', 'textMessageEvent', { textMessageDetails: { messageText: 'hello everyone' } }),
+      item('c1', 'textMessageEvent', { textMessageDetails: { messageText: 'RED' } }),
+      item('c2', 'textMessageEvent', { textMessageDetails: { messageText: 'I love blue' } }),
+      item('c3', 'textMessageEvent', { textMessageDetails: { messageText: ' Rainbow! ' } })] });
     if (n === 3) return json(500, { error: { errors: [{ reason: 'backendError' }] } });      /* simulated outage */
     if (n === 4) return json(200, { ...base, items: [item('g9', 'giftEvent', { giftDetails: { giftName: 'Bola de discoteca', comboCount: 0 } })] });
     return json(200, { ...base, items: [item('end', 'chatEndedEvent', {})] });
@@ -61,6 +64,8 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
   ok(events.some(e => e.kind === 'membership_gift' && e.count === 5), 'Membership Gift classified'); ok(events.some(e => e.kind === 'new_member'), 'new member classified');
   ok(events.some(e => e.kind === 'chat_command' && e.text === '!zorro') && !events.some(e => /hello/.test(e.text || '')), 'only !commands are forwarded from chat (privacy)');
   ok(events.some(e => e.kind === 'gift' && e.giftName === 'Bola de discoteca'), 'event after the outage was not lost');
+  ok(events.some(e => e.kind === 'chat_color' && e.color === 'red') && events.some(e => e.kind === 'chat_color' && e.color === 'rainbow'), 'chat color names (RED, " Rainbow! ") are forwarded as chat_color');
+  ok(!events.some(e => /blue/.test(e.text || e.color || '')), 'a sentence that only contains a color word is not a color command (and is not forwarded)');
   ok(events.some(e => e.kind === 'subscriber' && e.approx), 'subscriber increase detected (approximate, from channel statistics)');
   ok(states.some(s => s.likes === 77) || (await (await fetch(B + '/api/state')).json()).likes === 77, 'like count read from video statistics');
   const fin = await (await fetch(B + '/api/state')).json();
