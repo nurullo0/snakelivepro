@@ -25,12 +25,13 @@ const GIFT_BASE = [
   { id: "supergg", name: "Súper GG", value: 10000, label: "RIP LIVE ⚰️", fx: "ripLive", desc: "RIP LIVE: back to level 1", cmd: "", pr: 3 }
 ];
 const Gifts = {
-  cfg: ld("giftCfg", {}), tierMap: ld("tierMap", { 1: "estrella", 2: "chuche", 3: "moneda", 4: "gorro", 5: "zorro" }), unmapped: [], testCards: ld("testCards", true), chatCommands: ld("chatCommands", false),
+  cfg: ld("giftCfg", {}), tierMap: ld("tierMap", { 1: "estrella", 2: "chuche", 3: "moneda", 4: "gorro", 5: "zorro" }), unmapped: [], testCards: ld("testCards", true), chatCommands: ld("chatCommands", false), showGifts: ld("showGifts", false),
   defs: GIFT_BASE.map(b => Object.assign({}, b)),
   c(g) { return this.cfg[g.id] || (this.cfg[g.id] = {}); },
   on(g) { return this.c(g).enabled !== false; }, cooldown(g) { return +this.c(g).cooldown || 0; }, priority(g) { return +this.c(g).priority || g.pr; },
   ms(g) { return +this.c(g).ms || g.ms || 0; }, popupMs(g) { return +this.c(g).popupMs || 0; }, aliases(g) { return String(this.c(g).aliases || ""); },
-  save() { sv("giftCfg", this.cfg); sv("tierMap", this.tierMap); sv("testCards", this.testCards); sv("chatCommands", this.chatCommands); },
+  save() { sv("giftCfg", this.cfg); sv("tierMap", this.tierMap); sv("testCards", this.testCards); sv("chatCommands", this.chatCommands); sv("showGifts", this.showGifts); },
+  applyLayout() { $("stage").classList.toggle("nogifts", !this.showGifts); },   /* gift cards hidden = rules banner shown */
   byId(id) { return this.defs.find(g => g.id === id); },
   match(name) {       /* match a YouTube giftName by the in-game name or by user-defined aliases; never by price */
     const n = norm(name); if (!n) return null;
@@ -71,15 +72,48 @@ const Note = {
   idle() { $("nu").textContent = this.u; $("nt").textContent = this.t; }
 };
 
+/* ---------- free interaction 1: viewers type a color name in the live chat ---------- */
+const SKINS = { red: { h: 0, s: 100, l: 50 }, blue: { h: 215, s: 100, l: 55 }, green: { h: 125, s: 100, l: 45 }, yellow: { h: 55, s: 100, l: 50 }, purple: { h: 275, s: 100, l: 55 }, pink: { h: 325, s: 100, l: 62 },
+  orange: { h: 28, s: 100, l: 52 }, cyan: { h: 185, s: 100, l: 50 }, white: { h: 0, s: 0, l: 95 }, gold: { h: 43, s: 100, l: 47 }, rainbow: { rainbow: true } };
+const Color = {
+  enabled: ld("colorCommands", true), last: new Map(), cooldownMs: 3000, tm: 0,
+  save() { sv("colorCommands", this.enabled); },
+  apply(ev) {
+    if (!this.enabled) return;
+    const name = String(ev.color || "").toLowerCase(), skin = SKINS[name]; if (!skin) return;
+    const user = String(ev.user || "viewer").slice(0, 40), who = user[0] === "@" ? user : "@" + user, key = ev.channelId || user, now = Date.now();
+    if (now - (this.last.get(key) || 0) < this.cooldownMs) return Queue.log({ kind: "chat_color", user, text: name, test: !!ev.test }, "skipped: cool-down 3s");
+    this.last.set(key, now); if (this.last.size > 3000) this.last.clear();
+    S.skin = Object.assign({}, skin);                    /* the snake changes immediately */
+    Snd.play("gift"); this.toast(who, name); Queue.log({ kind: "chat_color", user, text: name, test: !!ev.test }, "done");
+  },
+  toast(who, name) {
+    const t = $("ctoast"), sk = SKINS[name]; t.textContent = who + " changed snake to " + name.toUpperCase() + "!";
+    t.style.color = sk.rainbow ? "#fff" : "hsl(" + sk.h + " " + sk.s + "% " + Math.max(sk.l, 55) + "%)"; t.style.borderColor = sk.rainbow ? "#fff" : "hsl(" + sk.h + " " + sk.s + "% " + sk.l + "%)";
+    t.classList.toggle("rb", !!sk.rainbow); t.style.display = "flex"; clearTimeout(this.tm); this.tm = setTimeout(() => { t.style.display = "none"; }, 2500);
+  }
+};
+
+/* ---------- free interaction 2: every new like = +3 apples and a short speed flash ---------- */
+const Likes = {
+  perLike: 3, cap: 45, flashMs: 1500,
+  reward(n) {
+    n = Math.max(0, Math.floor(n)); if (!n) return;
+    addApples(Math.min(n * this.perLike, this.cap), true);          /* real likes arrive in batches (about every 20 s); the cap protects the board */
+    S.turbo = Math.max(S.turbo, Date.now() + this.flashMs); Snd.play("turbo");
+    Note.show("👍 +" + n + " like" + (n > 1 ? "s" : ""), "+" + Math.min(n * this.perLike, this.cap) + " apples & speed flash");
+  }
+};
+
 /* ---------- likes (real value comes only from YouTube; test likes are separate) ---------- */
 const Stats = {
   real: null, test: 0, live: false, subs: null,
   value() { return this.live && this.real !== null ? this.real : this.test; },
   render() { const v = this.value(), goal = (Math.floor(v / 50) + 1) * 50; $("lkt").textContent = "👍 LIKES " + v + " / " + goal + "  +20 apples"; $("lkb").style.width = (v % 50) / 50 * 100 + "%"; },
   bonus(oldV, newV) { if (Math.floor(newV / 50) > Math.floor(oldV / 50)) { addApples(20, true); Snd.play("gift"); Popup.show("likegoal", { likes: newV }); } },
-  setReal(n) { if (n === null || n === undefined) return; const old = this.real; this.real = +n; if (old !== null && this.live) this.bonus(old, this.real); this.render(); },
+  setReal(n) { if (n === null || n === undefined) return; const old = this.real; this.real = +n; if (old !== null && this.live) { if (this.real > old) Likes.reward(this.real - old); this.bonus(old, this.real); } this.render(); },
   setLive(b) { this.live = !!b; this.render(); },
-  testLike(n) { if (this.live) { Popup.show("gift", { user: "TEST", gift: "Like", effect: "not counted: YouTube is connected" }); return; } const o = this.test; this.test += n; this.bonus(o, this.test); this.render(); }
+  testLike(n) { if (this.live) { Popup.show("gift", { user: "TEST", gift: "Like", effect: "not counted: YouTube is connected" }); return; } const o = this.test; this.test += n; Likes.reward(n); this.bonus(o, this.test); this.render(); }
 };
 
 /* ---------- queue: priority, de-duplication, per-user cool-down, history ---------- */
@@ -109,6 +143,7 @@ const Queue = {
   push(ev) {
     if (!ev || !ev.kind) return;
     if (ev.key) { if (this.seen.has(ev.key)) return; this.seen.set(ev.key, 1); if (this.seen.size > 5000) { let i = 0; for (const k of this.seen.keys()) { this.seen.delete(k); if (++i > 2500) break; } } }
+    if (ev.kind === "chat_color") return Color.apply(ev);
     const j = this.job(ev); if (!j) return;
     if (j.def) {
       if (!Gifts.on(j.def)) return this.log(j, "skipped: gift disabled");
@@ -150,6 +185,7 @@ const Test = {
   membershipGift(n) { Queue.push(this.ev({ kind: "membership_gift", count: n || 5 })); },
   subscriber() { Queue.push(this.ev({ kind: "subscriber", user: "@new_subscriber" })); },
   like(n) { Stats.testLike(n || 10); },
+  color(name) { Queue.push(this.ev({ kind: "chat_color", color: name || "red", user: "@test_user", channelId: "test:" + (++testSeq) })); },
   flood(n) { for (let i = 0; i < (n || 30); i++) Queue.push(this.ev({ kind: "gift", giftName: Gifts.defs[rnd(6)].name, user: "@user" + (i % 7) })); }
 };
 
@@ -158,5 +194,5 @@ const Test = {
   const cards = $("cards");
   Gifts.defs.forEach((g, i) => { const x = 96 + i * 111.5; cards.insertAdjacentHTML("beforeend", '<div class="card abs" style="left:' + x + 'px" data-i="' + i + '"><div class="ic">' + ICON[i] + '</div><div class="nm">' + g.name + '</div><div class="pr">🔹' + g.value + '</div></div><div class="lab abs" style="left:' + x + 'px">' + g.label + '</div>'); });
   cards.addEventListener("click", e => { const c = e.target.closest(".card"); if (c && Gifts.testCards) Test.gift(Gifts.defs[+c.dataset.i].id); });
-  Stats.render();
+  Stats.render(); Gifts.applyLayout();
 })();
