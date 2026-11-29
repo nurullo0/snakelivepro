@@ -2,14 +2,31 @@
 /* Snake LIVE PRO - control panel (opened by pressing the top-left corner for 1.5 s) and application start-up. */
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); Object.assign(e, props || {}); kids.forEach(k => e.append(k)); return e; };
 const Cam = {
-  cfg: Object.assign({ w: 299, x: 690, y: 58, on: false }, ld("cam2", {})), stream: null,
-  apply() { const c = $("cam"); c.style.width = this.cfg.w + "px"; c.style.height = Math.round(this.cfg.w * 9 / 16) + "px"; c.style.left = this.cfg.x + "px"; c.style.top = this.cfg.y + "px"; sv("cam2", this.cfg); },
-  async toggle() {
+  cfg: Object.assign({ w: 299, x: 690, y: 58, on: false, mode: "webcam" }, ld("cam2", {})), stream: null, url: null, active: false,
+  apply() { const c = $("cam"); c.style.width = this.cfg.w + "px"; c.style.height = Math.round(this.cfg.w * 9 / 16) + "px"; c.style.left = this.cfg.x + "px"; c.style.top = this.cfg.y + "px"; c.classList.toggle("vf", this.cfg.mode === "video"); sv("cam2", this.cfg); },
+  stop() {
     const v = $("vid"), em = document.querySelector("#cam em");
-    if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; v.style.display = "none"; em.style.display = "flex"; em.textContent = "CAMERA"; this.cfg.on = false; this.apply(); return ""; }
+    if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; }
+    v.pause(); v.srcObject = null; v.removeAttribute("src"); v.load(); v.style.display = "none"; em.style.display = "flex"; em.textContent = "CAMERA"; this.active = false; this.cfg.on = false; this.apply();
+  },
+  async startWebcam() {      /* mode A: live webcam */
+    const v = $("vid"), em = document.querySelector("#cam em");
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { em.textContent = "Camera needs HTTPS"; return "Camera is not available: open the game from an https:// address."; }
-    try { this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }); v.srcObject = this.stream; v.style.display = "block"; em.style.display = "none"; this.cfg.on = true; this.apply(); return ""; }
+    try { this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }); v.srcObject = this.stream; v.style.display = "block"; em.style.display = "none"; this.active = true; this.cfg.on = true; this.apply(); return ""; }
     catch (e) { em.textContent = "Camera blocked"; return e.name === "NotAllowedError" ? "Camera permission was denied. Allow it in the browser site settings." : "Camera error: " + e.name; }
+  },
+  async startVideo() {       /* mode B: a video file from the device, muted, looping, same camera box */
+    const v = $("vid"), em = document.querySelector("#cam em");
+    if (!this.url) { em.textContent = "NO VIDEO"; return "Choose a video file (.mp4 or .webm) first."; }
+    v.srcObject = null; v.src = this.url; v.loop = true; v.muted = true; v.playsInline = true;
+    try { await v.play(); } catch (e) { em.textContent = "VIDEO ERROR"; return "The video could not be played: " + e.name + ". Try an .mp4 (H.264) or .webm file."; }
+    v.style.display = "block"; em.style.display = "none"; this.active = true; this.cfg.on = true; this.apply(); return "";
+  },
+  async toggle() { if (this.active) { this.stop(); return ""; } return this.cfg.mode === "video" ? this.startVideo() : this.startWebcam(); },
+  async setMode(m) { const was = this.active; this.stop(); this.cfg.mode = m; this.apply(); return was ? this.toggle() : ""; },
+  async setFile(f) {
+    if (!f) return ""; this.stop(); if (this.url) URL.revokeObjectURL(this.url);
+    this.url = URL.createObjectURL(f); this.cfg.mode = "video"; this.apply(); return this.startVideo();
   }
 };
 let WL = null;
@@ -61,11 +78,17 @@ const Panel = (() => {
     /* --- Tests --- */
     [d, b] = sec("Tests (never touch real YouTube statistics)");
     const sel = el("select", {}, ...Gifts.defs.map(g => el("option", { value: g.id, textContent: g.name })));
+    const colorSel = el("select", {}, ...Object.keys(SKINS).map(c => el("option", { value: c, textContent: c })));
     b.append(row("Gift", sel), btn("Test Gift", () => { Test.gift(sel.value); peek(5000); }), btn("Test Super Chat", () => { Test.superchat(3); peek(5000); }), btn("Test Super Sticker", () => { Test.supersticker(2); peek(5000); }),
-      btn("Test Membership Gift", () => { Test.membershipGift(5); peek(5000); }), btn("Test Like (+10)", () => { Test.like(10); peek(4000); }), btn("Test Subscriber", () => { Test.subscriber(); peek(5000); }),
+      btn("Test Membership Gift", () => { Test.membershipGift(5); peek(5000); }), row("Chat color", colorSel), btn("Test Color Command", () => { Test.color(colorSel.value); peek(4000); }), btn("Test Like (+10)", () => { Test.like(10); peek(4000); }), btn("Test Subscriber", () => { Test.subscriber(); peek(5000); }),
       btn("Queue stress test (30 gifts)", () => { Test.flood(30); say("30 test gifts queued: watch Gift Reader."); refresh(); }), btn("Simulate internet loss (10 s)", () => { YT.simulateOffline(10000); say("Connection dropped; it will reconnect automatically."); }, "warn")); sheet.append(d);
     /* --- Game --- */
-    [d, b] = sec("Game"); b.append(btn("Game Pause", () => Game.pause()), btn("Game Resume", () => { Game.resume(); }), btn("Restart Game", () => Game.restart()), btn("Level +1", () => Game.nextLevel()), btn("Fullscreen", () => document.documentElement.requestFullscreen && document.documentElement.requestFullscreen())); sheet.append(d);
+    [d, b] = sec("Game");
+    const spv = el("span", { textContent: S.speedPct + "%" }), spr = el("input", { type: "range", min: 50, max: 150, step: 1, value: S.speedPct }); spr.oninput = () => { Game.setSpeed(spr.value); spv.textContent = S.speedPct + "%"; };
+    b.append(row("Speed (100% = base speed)", spv), spr,
+      row("Show gift cards (turn on when gifts are available)", chk(Gifts.showGifts, v => { Gifts.showGifts = v; Gifts.save(); Gifts.applyLayout(); })),
+      row("Chat color commands (RED, BLUE, ...)", chk(Color.enabled, v => { Color.enabled = v; Color.save(); })),
+      btn("Game Pause", () => Game.pause()), btn("Game Resume", () => { Game.resume(); }), btn("Restart Game", () => Game.restart()), btn("Level +1", () => Game.nextLevel()), btn("Fullscreen", () => document.documentElement.requestFullscreen && document.documentElement.requestFullscreen())); sheet.append(d);
     /* --- Sound --- */
     [d, b] = sec("Sound Settings");
     Object.keys(Snd.cfg).forEach(n => { const c = Snd.cfg[n], v = el("input", { type: "range", min: 0, max: 100, value: c.vol * 100 }); v.onchange = () => { c.vol = v.value / 100; Snd.save(); Snd.resume(); Snd.play(n); };
@@ -75,7 +98,9 @@ const Panel = (() => {
     b.append(el("div", { textContent: "Background music (loops; choose the file again after reloading)" }), mf, row("Music volume", mv), btn("Music play / pause", () => Music.toggle())); sheet.append(d);
     /* --- Camera --- */
     [d, b] = sec("Camera Settings"); const cm = el("div", { className: "msg" });
-    b.append(btn("Camera on / off", async () => { cm.textContent = (await Cam.toggle()) || ""; }), cm, row("Width", num(Cam.cfg.w, 120, 520, 10, v => { Cam.cfg.w = v; Cam.apply(); })), row("Left", num(Cam.cfg.x, 0, 900, 10, v => { Cam.cfg.x = v; Cam.apply(); })), row("Top", num(Cam.cfg.y, 0, 400, 10, v => { Cam.cfg.y = v; Cam.apply(); }))); sheet.append(d);
+    const mode = el("select", {}, el("option", { value: "webcam", textContent: "Live webcam" }), el("option", { value: "video", textContent: "Video file (muted, loops)" })); mode.value = Cam.cfg.mode; mode.onchange = async () => { cm.textContent = (await Cam.setMode(mode.value)) || ""; };
+    const vf = el("input", { type: "file", accept: ".mp4,.webm,video/mp4,video/webm" }); vf.onchange = async () => { if (vf.files[0]) { mode.value = "video"; cm.textContent = (await Cam.setFile(vf.files[0])) || ""; } };
+    b.append(row("Camera box shows", mode), row("Video file (.mp4 / .webm)", vf), btn("Camera on / off", async () => { cm.textContent = (await Cam.toggle()) || ""; }), cm, row("Width", num(Cam.cfg.w, 120, 520, 10, v => { Cam.cfg.w = v; Cam.apply(); })), row("Left", num(Cam.cfg.x, 0, 900, 10, v => { Cam.cfg.x = v; Cam.apply(); })), row("Top", num(Cam.cfg.y, 0, 400, 10, v => { Cam.cfg.y = v; Cam.apply(); }))); sheet.append(d);
     /* --- Popups --- */
     [d, b] = sec("Popup Settings"); const P = Popup.cfg, pc = el("input", { type: "color", value: P.color }); pc.onchange = () => { P.color = pc.value; Popup.save(); };
     const pp = el("select", {}, ...["top", "middle", "bottom"].map(x => el("option", { value: x, textContent: x, selected: P.pos === x }))); pp.onchange = () => { P.pos = pp.value; Popup.save(); };
@@ -88,7 +113,7 @@ const Panel = (() => {
   function close() { root.style.display = "none"; }
   function go() {
     started = true; Snd.resume(); Game.resume(); keepAwake(); close(); goBtn.textContent = "▶ BACK TO GAME";
-    if (Cam.cfg.on && !Cam.stream) Cam.toggle();
+    if (Cam.cfg.on && Cam.cfg.mode === "webcam" && !Cam.active) Cam.toggle();
   }
   setInterval(() => { if (root.style.display === "block") refresh(); }, 1000);
   YT.onChange(() => { if (root.style.display === "block") refresh(); });
