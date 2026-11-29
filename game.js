@@ -8,8 +8,8 @@ const ld = (k, d) => { try { const v = localStorage.getItem(k); return v === nul
 const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 const rnd = n => Math.random() * n | 0, sleep = ms => new Promise(r => setTimeout(r, ms));
 const cv = $("cv"), cx = cv.getContext("2d"); cv.width = cv.height = W;
-const CFG = { gap: 50, stepMs: 164, turboMs: 83, spawnMs: 2000, growEvery: 2 };   /* speed = 30% slower than before (115 / 58 ms) */   /* tunable constants */
-const S = { lvl: ld("lvl", 1), snake: [], dir: [1, 0], apples: [], cyc: null, pos: null, pre: 0, cnt: 0, sh: 250, ag: false, turbo: 0, paused: true, lock: 0, fx: [], eaten: 0 };
+const CFG = { gap: 50, stepMs: 169, turboMs: 86, spawnMs: 2000, growEvery: 2 };   /* tunable constants. stepMs = base delay per step (164 ms + 3% = 169 ms); the speed slider scales it */
+const S = { lvl: ld("lvl", 1), snake: [], dir: [1, 0], apples: [], cyc: null, pos: null, pre: 0, cnt: 0, skin: { h: 250, s: 100, l: 55 }, speedPct: ld("speedPct", 100), ag: false, turbo: 0, paused: true, lock: 0, fx: [], eaten: 0 };
 
 /* ---------- sound engine: every sound has its own switch and volume ---------- */
 const Snd = (() => {
@@ -129,7 +129,7 @@ function step() {
 
 /* ---------- effects used by gifts ---------- */
 const Fx = {
-  snakeColor() { S.sh = rnd(360); },
+  snakeColor() { S.skin = { h: rnd(360), s: 100, l: 55 }; },
   appleColor() { S.ag = !S.ag; },
   coins() { addApples(5, true); Snd.play("gift"); },
   fart() { Snd.play("fart"); S.fx.push({ t: "em", e: "💨", x: S.snake[0].x, y: S.snake[0].y, u: Date.now() + 1200 }); },
@@ -156,7 +156,10 @@ function draw(t){
   const pts=sn.map(p=>[p.x*C+C/2,p.y*C+C/2]);if(pts.length<2)pts.push([pts[0][0]+.1,pts[0][1]]);
   cx.lineCap="round";cx.lineJoin="round";cx.beginPath();
   pts.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));
-  cx.strokeStyle=`hsl(${S.sh} 100% 55%)`;cx.lineWidth=C*.92;cx.stroke();
+  cx.lineWidth=C*.92;
+  if(S.skin.rainbow){   /* rainbow: the hue runs along the body and slowly moves */
+   for(let i=0;i<pts.length-1;i+=5){cx.beginPath();const e=Math.min(i+6,pts.length);for(let j=i;j<e;j++)j===i?cx.moveTo(pts[j][0],pts[j][1]):cx.lineTo(pts[j][0],pts[j][1]);cx.strokeStyle=`hsl(${(i*4+now/12)%360} 100% 55%)`;cx.stroke()}
+  }else{cx.strokeStyle=`hsl(${S.skin.h} ${S.skin.s}% ${S.skin.l}%)`;cx.stroke()}
   cx.fillStyle="#000";cx.beginPath();
   for(const p of pts)for(const[a,b]of[[-1,-1],[1,-1],[-1,1],[1,1]]){const dx=p[0]+a*C*.2,dy=p[1]+b*C*.2;cx.moveTo(dx+3.2,dy);cx.arc(dx,dy,3.2,0,7)}
   cx.fill();
@@ -172,7 +175,7 @@ function draw(t){
 /* ---------- main loop: constant speed, independent of the frame rate ---------- */
 let lastT = 0, acc = 0;
 function loop(t) {
-  const sp = Date.now() < S.turbo ? CFG.turboMs : CFG.stepMs;
+  const sp = (Date.now() < S.turbo ? CFG.turboMs : CFG.stepMs) * 100 / (S.speedPct || 100);   /* speed slider: 100 = base speed */
   acc += Math.min(t - lastT, 200); lastT = t; let n = 0;
   while (acc >= sp && n++ < 4) { step(); acc -= sp; }
   if (acc >= sp) acc = 0;
@@ -182,6 +185,7 @@ let spawnTimer = null;
 const Game = {
   pause() { S.paused = true; }, resume() { S.paused = false; Music.start(); },
   restart() { S.lvl = 1; newLevel(); }, nextLevel() { S.lvl++; newLevel(); },
+  setSpeed(p) { S.speedPct = Math.max(50, Math.min(150, +p || 100)); sv("speedPct", S.speedPct); },
   start() {
     newLevel(); draw(); requestAnimationFrame(t => { lastT = t; loop(t); });
     if (!spawnTimer) spawnTimer = setInterval(() => { if (!S.paused && !S.lock && (S.pre <= 0 || !S.apples.length)) trailApple(1); }, CFG.spawnMs);
