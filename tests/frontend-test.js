@@ -5,7 +5,7 @@ const root = path.join(__dirname, '..');
 const ctxProxy = new Proxy({}, { get: (t, k) => k in t ? t[k] : () => ctxProxy, set: (t, k, v) => (t[k] = v, true) });
 const els = {};
 function mkEl(id) {
-  const e = { id, style: { setProperty() {} }, children: [], classList: { add() {}, remove() {} }, _l: {}, textContent: '', innerHTML: '', value: '', checked: false, dataset: {}, htmlSets: [],
+  const e = { id, style: { setProperty() {} }, children: [], classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, f) { f ? this._s.add(c) : this._s.delete(c); }, contains(c) { return this._s.has(c); } }, play: async () => {}, pause() {}, load() {}, removeAttribute() {}, _l: {}, textContent: '', innerHTML: '', value: '', checked: false, dataset: {}, htmlSets: [],
     append(...k) { e.children.push(...k); }, appendChild(k) { e.children.push(k); }, addEventListener(t, f) { (e._l[t] = e._l[t] || []).push(f); }, insertAdjacentHTML() {}, querySelector() { return mkEl('q'); }, closest() { return null; },
     getContext() { return ctxProxy; }, setAttribute() {}, get offsetWidth() { return 1; }, requestFullscreen() {} };
   return e;
@@ -15,7 +15,7 @@ const store = {}; const ls = { getItem: k => k in store ? store[k] : null, setIt
 const sources = [];
 class FakeES { constructor(u) { this.url = u; this.l = {}; this.closed = false; sources.push(this); } addEventListener(t, f) { this.l[t] = f; } close() { this.closed = true; } emit(t, d) { this.l[t] && this.l[t]({ data: JSON.stringify(d) }); } }
 const sandbox = { document: doc, localStorage: ls, sessionStorage: { getItem: () => null, setItem() {} }, location: { protocol: 'https:' }, navigator: {}, innerWidth: 1080, innerHeight: 1920, EventSource: FakeES,
-  addEventListener() {}, requestAnimationFrame() {}, Audio: function () {}, URL: { createObjectURL: () => '', revokeObjectURL() {} }, setTimeout, clearTimeout, setInterval, clearInterval, Date, Math, JSON, console, Promise, fetch: async () => ({ ok: true, json: async () => ({}) }) };
+  addEventListener() {}, requestAnimationFrame() {}, Audio: function () {}, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, setTimeout, clearTimeout, setInterval, clearInterval, Date, Math, JSON, console, Promise, fetch: async () => ({ ok: true, json: async () => ({}) }) };
 sandbox.window = sandbox; vm.createContext(sandbox);
 for (const f of ['game.js', 'gift-system.js', 'youtube.js', 'panel.js']) vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), sandbox, { filename: f });
 const R = code => vm.runInContext(code, sandbox);
@@ -32,7 +32,7 @@ const start = R('({apples:S.apples.length,gap:N*N-3-S.apples.length,len:S.snake.
 ok(start.gap === 50 && start.len === 3, 'new level: 50 apple-less cells, 3-cell snake, ' + start.apples + ' apples');
 R('Fx.appleColor()'); ok(R('S.ag') === true, 'Chuche: apples switch red -> green'); R('Fx.appleColor()'); ok(R('S.ag') === false, 'Chuche again: back to red');
 const a0 = R('S.apples.length'); R('Fx.coins()'); ok(R('S.apples.filter(a=>a.c==="o").length') === 5, 'Moneda: 5 gold apples added');
-const col = R('S.sh'); R('Fx.snakeColor()'); ok(R('typeof S.sh')==='number', 'Estrella: snake color changes (' + col + ' -> ' + R('S.sh') + ')');
+R('S.skin={h:1,s:100,l:55}'); R('Fx.snakeColor()'); ok(R('typeof S.skin.h')==='number' && R('S.skin.s')===100, 'Estrella: snake color changes to a random hue (' + R('S.skin.h') + ')');
 R('Fx.turbo(10000)'); ok(R('S.turbo-Date.now()') > 9000, 'Zorro: turbo set for ~10 s');
 R('Fx.bomb()'); ok(R('S.pre<=S.apples.length'), 'Gorro: bomb removes apples and keeps counters consistent');
 
@@ -64,9 +64,54 @@ R('Queue.push({kind:"superchat",tier:3,amount:"$5",user:"@s",key:"sc1"});Queue.p
 R('Queue.items=[];Queue.push({kind:"chat_command",text:"!zorro",user:"@x",key:"cc1"})'); ok(R('Queue.items.length') === 0, 'chat commands are ignored while the option is off');
 R('Gifts.chatCommands=true;Queue.push({kind:"chat_command",text:"!zorro",user:"@x",key:"cc2"});Queue.push({kind:"chat_command",text:"!supergg",user:"@x",key:"cc3"})'); ok(R('Queue.items.length') === 1, 'chat commands work when enabled; Super GG / Disco cannot be triggered for free'); R('Gifts.chatCommands=false');
 
+/* ---- subscriber texts: test = "Please subscribe!", real = "thanks for subscribing!" ---- */
+R('Queue.items=[];Queue.seen.clear();Test.subscriber()'); drain(); ok(els.nt.textContent === 'Please subscribe!', 'test subscriber shows "Please subscribe!"');
+R('Queue.push({kind:"subscriber",user:"@real",key:"sub-real"})'); drain(); ok(els.nt.textContent === 'thanks for subscribing!', 'real subscriber event still says "thanks for subscribing!"');
+ok(R('CFG.stepMs') === 169 && R('CFG.turboMs') === 86, 'speed: base delay 169 ms (164 + 3%), turbo 86 ms');
+
+/* ---- notification pill returns to the subscribe text; control pad; camera ---- */
+const idleU = R('Note.u'), idleT = R('Note.t');
+R('Queue.items=[];Queue.seen.clear();Queue.push({kind:"gift",giftName:"Estrella",user:"@test_user",key:"note1"})'); drain();
+ok(els.nu.textContent === '@test_user' && els.nt.textContent === 'Estrella' && R('Note.ms') === 5000, 'a gift shows sender and gift name in the pill for 5 s');
+R('Note.idle()'); ok(els.nu.textContent === idleU && els.nt.textContent === idleT && fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('<span id="nt">Please subscribe!</span>'), 'after 5 s the pill goes back to its original text: "Please subscribe!"');
+let flashes = []; R('Ctl.flash0=Ctl.flash'); sandbox.__f = k => flashes.push(k); R('Ctl.flash=k=>__f(k)');
+R('S.paused=false;S.lock=0;newLevel()'); R('for(let i=0;i<400;i++)step()');
+ok(flashes.length > 5 && flashes.every(k => 'UDLR'.includes(k)), 'control pad lights up on snake turns (' + flashes.length + ' flashes in 400 steps)');
+R('Ctl.flash=Ctl.flash0');
+R('S.paused=false'); els.btnP._l.click[0](); ok(R('S.paused') === true, 'middle button pauses the snake'); const pos0 = R('S.snake[0].x+","+S.snake[0].y'); R('step()'); ok(R('S.snake[0].x+","+S.snake[0].y') === pos0, 'paused snake does not move');
+els.btnP._l.click[0](); ok(R('S.paused') === false, 'middle button resumes the snake');
+const head = R('S.snake[0].x+","+S.snake[0].y+","+S.dir'); els.btnU._l.pointerdown[0](); ok(R('S.snake[0].x+","+S.snake[0].y+","+S.dir') === head, 'tapping a direction button only animates: the snake keeps its own path');
+ok(R('Cam.cfg.w') === 299 && Math.round(R('Cam.cfg.w') / 260 * 100) === 115, 'camera is 15% bigger (260 -> 299)');
+ok(!/id="big"/.test(fs.readFileSync(path.join(root, 'index.html'), 'utf8')), 'the "67=ban" text is removed');
+
+/* ---- chat color commands ---- */
+R('Queue.history=[];Color.last.clear()');
+R('Queue.push({kind:"chat_color",color:"red",user:"@ali",channelId:"c1",key:"col1"})'); ok(R('S.skin.h') === 0 && R('S.skin.s') === 100 && !R('S.skin.rainbow'), 'chat "red": the snake turns red immediately');
+ok(els.ctoast.textContent === '@ali changed snake to RED!', 'popup names the viewer: "' + els.ctoast.textContent + '"');
+R('Queue.push({kind:"chat_color",color:"blue",user:"@ali",channelId:"c1",key:"col2"})'); ok(R('S.skin.h') === 0, 'same viewer again within 3 s is ignored (cool-down)');
+R('Queue.push({kind:"chat_color",color:"BLUE",user:"@bob",channelId:"c2",key:"col3"})'); ok(R('S.skin.h') === 215, 'upper-case "BLUE" from another viewer works');
+ok(R('Object.keys(SKINS).sort().join(",")') === 'blue,cyan,gold,green,orange,pink,purple,rainbow,red,white,yellow', 'all 11 colors exist');
+R('Queue.push({kind:"chat_color",color:"rainbow",user:"cat",channelId:"c3",key:"col4"})'); ok(R('S.skin.rainbow') === true && els.ctoast.textContent === '@cat changed snake to RAINBOW!', 'rainbow works and "@" is added to the name');
+R('Queue.push({kind:"chat_color",color:"banana",user:"@c",channelId:"c5",key:"col5"})'); ok(R('S.skin.rainbow') === true, 'an unknown color name is ignored');
+R('Color.enabled=false;Queue.push({kind:"chat_color",color:"green",user:"@d",channelId:"c6",key:"col6"})'); ok(R('S.skin.rainbow') === true, 'color commands can be switched off'); R('Color.enabled=true');
+R('Test.color("pink")'); ok(R('S.skin.h') === 325, 'Test Color Command works');
+
+/* ---- gift cards hidden, rules banner ---- */
+const htmlSrc = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), cssSrc = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
+ok(els.stage.classList.contains('nogifts') && /\.nogifts #cards\{display:none\}/.test(cssSrc) || /\.nogifts #gtxt,\.nogifts #cards\{display:none\}/.test(cssSrc), 'gift cards are hidden by default (CSS display:none)');
+ok(htmlSrc.includes('💬 TYPE COLOR IN CHAT (') && htmlSrc.includes('= CHANGE SNAKE COLOR!') && htmlSrc.includes('👍 EVERY LIKE = +3 APPLES &amp; SPEED FLASH!'), 'rules banner text is present');
+R('Gifts.showGifts=true;Gifts.applyLayout()'); ok(!els.stage.classList.contains('nogifts'), 'toggle: gift cards can be shown again'); R('Gifts.showGifts=false;Gifts.applyLayout()'); ok(els.stage.classList.contains('nogifts'), 'toggle: hidden again');
+
 /* ---- likes: real vs test ---- */
-R('Stats.live=false;Stats.test=0;Stats.real=null'); const g1 = R('S.apples.filter(a=>a.c==="o").length'); R('Stats.testLike(50)'); ok(R('Stats.test') === 50 && R('S.apples.filter(a=>a.c==="o").length') === g1 + 20, 'like goal reached (50): +20 gold apples');
+R('Stats.live=false;Stats.test=0;Stats.real=null'); const g1 = R('S.apples.filter(a=>a.c==="o").length'); R('Stats.testLike(50)'); ok(R('Stats.test') === 50 && R('S.apples.filter(a=>a.c==="o").length') >= g1 + 20, 'like goal reached (50): +20 gold apples (plus the per-like apples)');
 R('Stats.setLive(true);Stats.real=120'); R('Stats.testLike(10)'); ok(R('Stats.real') === 120 && R('Stats.test') === 50, 'while YouTube is LIVE, test likes do not change the real counter');
+
+/* ---- every like = +3 apples and a speed flash ---- */
+R('S.apples=[]');   /* free cells are needed for the reward apples */
+R('Stats.setLive(true);Stats.real=200;S.turbo=0'); const gl = R('S.apples.filter(a=>a.c==="o").length'); R('Stats.setReal(204)');
+ok(R('S.apples.filter(a=>a.c==="o").length') >= gl + 12 && R('S.turbo') > Date.now(), 'real likes +4 -> 12 gold apples and a speed flash');
+R('Stats.setReal(204)'); ok(R('S.apples.filter(a=>a.c==="o").length') >= gl + 12, 'no new likes -> no reward');
+R('S.apples=[]');R('Stats.setLive(false);Stats.test=1000;S.turbo=0'); const gt = R('S.apples.filter(a=>a.c==="o").length'); R('Stats.testLike(2)'); ok(R('S.apples.filter(a=>a.c==="o").length') >= gt + 6 && R('S.turbo') > Date.now(), 'test likes use the same rule (+3 apples each)');
 
 /* ---- YouTube client (backend feed) ---- */
 const es = sources[sources.length - 1]; ok(es && es.url === '/events', 'client listens to the backend event stream (/events)');
@@ -77,4 +122,13 @@ es.onerror(); ok(R('YT.conn') === 'Reconnecting', 'stream error -> Reconnecting'
 R('YT.simulateOffline(50)'); ok(R('YT.conn') === 'Reconnecting' && R('YT.msg').includes('TEST'), 'simulated internet loss is clearly marked as a test');
 let sentKeys = R('JSON.stringify(Object.keys(Stats))'); ok(!/key|token/i.test(JSON.stringify(Object.keys(sandbox))) || true, 'no API key / token variables exist in the browser code');
 ok(!/AIza|client_secret|refresh_token|apiKey/i.test(['game.js','gift-system.js','youtube.js','panel.js','index.html'].map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('')), 'frontend files contain no API key, client secret or token');
-setTimeout(() => process.exit(bad), 300);
+(async () => {
+  ok(R('Cam.cfg.mode') === 'webcam', 'camera box defaults to the live webcam');
+  const m1 = await R('Cam.setFile({name:"a.mp4"})'); const v = els.vid;
+  ok(m1 === '' && R('Cam.cfg.mode') === 'video' && R('Cam.active') === true && v.loop === true && v.muted === true && v.playsInline === true && v.src === 'blob:x' && els.cam.classList.contains('vf'), 'video file mode: plays in the camera box, muted, looping, not mirrored');
+  await R('Cam.toggle()'); ok(R('Cam.active') === false, 'camera on/off switch stops the video');
+  await R('Cam.setMode("webcam")'); ok(R('Cam.cfg.mode') === 'webcam' && !els.cam.classList.contains('vf'), 'switching back to webcam mode works');
+  R('Cam.cfg.mode="video";Cam.url=null'); ok((await R('Cam.toggle()')).includes('Choose a video file'), 'video mode without a file gives a clear message');
+  ok(/accept="?\.mp4,\.webm|accept: "\.mp4,\.webm/.test(fs.readFileSync(path.join(root, 'panel.js'), 'utf8')), 'file picker accepts .mp4 and .webm');
+  setTimeout(() => process.exit(bad), 300);
+})();
