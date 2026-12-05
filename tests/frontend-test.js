@@ -24,12 +24,12 @@ const drain = () => { for (let i = 0; i < 400; i++) { R('Queue.busyUntil=0;Queue
 
 /* ---- game engine ---- */
 R('S.paused=false');
-const lv = R(`(()=>{let t=0;const M=N*N;const seen=new Set();let collide=false;while(!S.lock&&t<100000){step();t++;if(t%17===0&&(S.pre<=0||!S.apples.length))trailApple(1);const k=new Set(S.snake.map(p=>p.y*N+p.x));if(k.size!==S.snake.length){collide=true;break}k.forEach(x=>seen.add(x))}return{len:S.snake.length,M,collide,visited:seen.size,locked:S.lock,t}})()`);
+const lv = R(`(()=>{let t=0;const M=N*N;const seen=new Set();let collide=false;while(!S.lock&&t<100000){step();t++;if(t%12===0&&(S.pre<=0||!S.apples.length))trailApple(1);const k=new Set(S.snake.map(p=>p.y*N+p.x));if(k.size!==S.snake.length){collide=true;break}k.forEach(x=>seen.add(x))}return{len:S.snake.length,M,collide,visited:seen.size,locked:S.lock,t}})()`);
 ok(lv.len === lv.M && !lv.collide && lv.locked === 1, 'a full level finishes: snake fills ' + lv.len + '/' + lv.M + ' cells without hitting itself (' + lv.t + ' steps)');
 ok(lv.visited === lv.M, 'the snake passed through every one of the ' + lv.M + ' cells');
 R('S.lock=0;newLevel()');
-const start = R('({apples:S.apples.length,gap:N*N-3-S.apples.length,len:S.snake.length})');
-ok(start.gap === 50 && start.len === 3, 'new level: 50 apple-less cells, 3-cell snake, ' + start.apples + ' apples');
+const start = R('({apples:S.apples.length,len:S.snake.length,old:Math.round((N*N-3-50)*1),want:Math.round((N*N-3-CFG.oldGap)*CFG.startFill)})');
+ok(start.len === 3 && start.apples === start.want && Math.abs(start.apples / start.old - 0.6) < 0.01, 'start apples: ' + start.apples + ' = 60% of the old rule (' + start.old + '), i.e. 40% fewer');
 R('Fx.appleColor()'); ok(R('S.ag') === true, 'Chuche: apples switch red -> green'); R('Fx.appleColor()'); ok(R('S.ag') === false, 'Chuche again: back to red');
 const a0 = R('S.apples.length'); R('Fx.coins()'); ok(R('S.apples.filter(a=>a.c==="o").length') === 5, 'Moneda: 5 gold apples added');
 R('S.skin={h:1,s:100,l:55}'); R('Fx.snakeColor()'); ok(R('typeof S.skin.h')==='number' && R('S.skin.s')===100, 'Estrella: snake color changes to a random hue (' + R('S.skin.h') + ')');
@@ -69,19 +69,12 @@ R('Queue.items=[];Queue.seen.clear();Test.subscriber()'); drain(); ok(els.nt.tex
 R('Queue.push({kind:"subscriber",user:"@real",key:"sub-real"})'); drain(); ok(els.nt.textContent === 'thanks for subscribing!', 'real subscriber event still says "thanks for subscribing!"');
 ok(R('CFG.stepMs') === 169 && R('CFG.turboMs') === 86, 'speed: base delay 169 ms (164 + 3%), turbo 86 ms');
 
-/* ---- notification pill returns to the subscribe text; control pad; camera ---- */
+/* ---- notification pill returns to the subscribe text; camera ---- */
 const idleU = R('Note.u'), idleT = R('Note.t');
 R('Queue.items=[];Queue.seen.clear();Queue.push({kind:"gift",giftName:"Estrella",user:"@test_user",key:"note1"})'); drain();
 ok(els.nu.textContent === '@test_user' && els.nt.textContent === 'Estrella' && R('Note.ms') === 5000, 'a gift shows sender and gift name in the pill for 5 s');
 R('Note.idle()'); ok(els.nu.textContent === idleU && els.nt.textContent === idleT && fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('<span id="nt">Please subscribe!</span>'), 'after 5 s the pill goes back to its original text: "Please subscribe!"');
-let flashes = []; R('Ctl.flash0=Ctl.flash'); sandbox.__f = k => flashes.push(k); R('Ctl.flash=k=>__f(k)');
-R('S.paused=false;S.lock=0;newLevel()'); R('for(let i=0;i<400;i++)step()');
-ok(flashes.length > 5 && flashes.every(k => 'UDLR'.includes(k)), 'control pad lights up on snake turns (' + flashes.length + ' flashes in 400 steps)');
-R('Ctl.flash=Ctl.flash0');
-R('S.paused=false'); els.btnP._l.click[0](); ok(R('S.paused') === true, 'middle button pauses the snake'); const pos0 = R('S.snake[0].x+","+S.snake[0].y'); R('step()'); ok(R('S.snake[0].x+","+S.snake[0].y') === pos0, 'paused snake does not move');
-els.btnP._l.click[0](); ok(R('S.paused') === false, 'middle button resumes the snake');
-const head = R('S.snake[0].x+","+S.snake[0].y+","+S.dir'); els.btnU._l.pointerdown[0](); ok(R('S.snake[0].x+","+S.snake[0].y+","+S.dir') === head, 'tapping a direction button only animates: the snake keeps its own path');
-ok(R('Cam.cfg.w') === 299 && Math.round(R('Cam.cfg.w') / 260 * 100) === 115, 'camera is 15% bigger (260 -> 299)');
+ok(R('Cam.cfg.w') === 396 && Math.round(R('Cam.cfg.w') / 344 * 100) === 115 && /#cam\{left:654px;top:104px;width:396px;height:223px/.test(fs.readFileSync(path.join(root, 'style.css'), 'utf8')), 'camera is another 15% bigger (344 x 193 -> 396 x 223 px)');
 ok(!/id="big"/.test(fs.readFileSync(path.join(root, 'index.html'), 'utf8')), 'the "67=ban" text is removed');
 
 /* ---- chat color commands ---- */
@@ -90,19 +83,64 @@ R('Queue.push({kind:"chat_color",color:"red",user:"@ali",channelId:"c1",key:"col
 ok(els.ctoast.textContent === '@ali changed snake to RED!', 'popup names the viewer: "' + els.ctoast.textContent + '"');
 R('Queue.push({kind:"chat_color",color:"blue",user:"@ali",channelId:"c1",key:"col2"})'); ok(R('S.skin.h') === 0, 'same viewer again within 3 s is ignored (cool-down)');
 R('Queue.push({kind:"chat_color",color:"BLUE",user:"@bob",channelId:"c2",key:"col3"})'); ok(R('S.skin.h') === 215, 'upper-case "BLUE" from another viewer works');
-ok(R('Object.keys(SKINS).sort().join(",")') === 'blue,cyan,gold,green,orange,pink,purple,rainbow,red,white,yellow', 'all 11 colors exist');
+ok(R('Object.keys(SKINS).filter(k=>!SKINS[k].bands).sort().join(",")') === 'blue,cyan,gold,green,orange,pink,purple,rainbow,red,white,yellow', 'all 11 colors exist');
 R('Queue.push({kind:"chat_color",color:"rainbow",user:"cat",channelId:"c3",key:"col4"})'); ok(R('S.skin.rainbow') === true && els.ctoast.textContent === '@cat changed snake to RAINBOW!', 'rainbow works and "@" is added to the name');
 R('Queue.push({kind:"chat_color",color:"banana",user:"@c",channelId:"c5",key:"col5"})'); ok(R('S.skin.rainbow') === true, 'an unknown color name is ignored');
 R('Color.enabled=false;Queue.push({kind:"chat_color",color:"green",user:"@d",channelId:"c6",key:"col6"})'); ok(R('S.skin.rainbow') === true, 'color commands can be switched off'); R('Color.enabled=true');
 R('Test.color("pink")'); ok(R('S.skin.h') === 325, 'Test Color Command works');
 
+/* ---- country flags ---- */
+ok(R('FLAGS.length') === 8 && els.flags.children.length === 8, 'flag bar shows 8 flags (USA, Brazil, Uzbekistan, UK, Turkey, Germany, Japan, France)');
+R('Color.last.clear()'); R('Queue.push({kind:"chat_flag",flag:"usa",user:"@fan",channelId:"f1",key:"fl1"})');
+ok(R('S.skin.flag') === 'usa' && R('S.skin.bands.length') === 3 && els.ctoast.textContent === '@fan changed snake to USA FLAG!', 'chat "USA": the snake gets the US flag stripes and the popup names the viewer');
+R('Flags.sync()'); ok(R('Flags.chips.find(c=>c.code==="usa").el.classList.contains("on")') === true && R('Flags.chips.filter(c=>c.el.classList.contains("on")).length') === 1, 'the active flag is highlighted in the bar');
+R('Queue.push({kind:"chat_color",color:"usa",user:"@x",channelId:"f2",key:"fl2"})'); ok(R('S.skin.flag') === 'usa', 'a flag name is not accepted as a color command');
+R('Queue.push({kind:"chat_flag",flag:"narnia",user:"@x",channelId:"f3",key:"fl3"})'); ok(R('S.skin.flag') === 'usa', 'unknown country is ignored');
+R('Color.last.clear();Queue.push({kind:"chat_color",color:"red",user:"@y",channelId:"f4",key:"fl4"})'); ok(!R('S.skin.flag') && R('S.skin.h') === 0, 'a color command removes the flag again');
+R('Test.flag("japan")'); ok(R('S.skin.flag') === 'japan', 'Test Flag Command works');
+
 /* ---- gift cards hidden, rules banner ---- */
 const htmlSrc = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), cssSrc = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
 ok(els.stage.classList.contains('nogifts') && /\.nogifts #cards\{display:none\}/.test(cssSrc) || /\.nogifts #gtxt,\.nogifts #cards\{display:none\}/.test(cssSrc), 'gift cards are hidden by default (CSS display:none)');
-ok(htmlSrc.includes('💬 TYPE COLOR IN CHAT (') && htmlSrc.includes('= CHANGE SNAKE COLOR!') && htmlSrc.includes('👍 EVERY LIKE = +3 APPLES &amp; SPEED FLASH!'), 'rules banner text is present');
+const names = ['USA', 'BRAZIL', 'UZBEKISTAN', 'UK', 'TURKEY', 'GERMANY', 'JAPAN', 'FRANCE']; const rb = htmlSrc.replace(/<[^>]+>/g, '');
+ok(rb.includes('💬 TYPE YOUR COUNTRY IN CHAT (' + names.join(', ') + ') = FLAG SNAKE!') && !/TYPE COLOR IN CHAT/.test(htmlSrc) && htmlSrc.includes('👍 EVERY LIKE = +3 APPLES &amp; SPEED FLASH!'), 'rules banner says: TYPE YOUR COUNTRY IN CHAT (USA ... FRANCE) = FLAG SNAKE!');
+ok(/\.nogifts #gg\{display:none\}/.test(cssSrc), 'LAST SUPER GG box is hidden while the gift cards are hidden (.nogifts)');
 R('Gifts.showGifts=true;Gifts.applyLayout()'); ok(!els.stage.classList.contains('nogifts'), 'toggle: gift cards can be shown again'); R('Gifts.showGifts=false;Gifts.applyLayout()'); ok(els.stage.classList.contains('nogifts'), 'toggle: hidden again');
 
+/* ---- bigger cells, same arena; no bottom buttons; animated apples ---- */
+const gsrc = fs.readFileSync(path.join(root, 'game.js'), 'utf8');
+ok(R('N') === 14 && R('C') === 62 && R('W') === 868 && /#cv\{width:868px;height:868px/.test(cssSrc), 'board: 14 x 14 cells of 62 px = the same 868 px arena (before 20 x 20 cells of 43 px)');
+ok(!/id="dpad"|btnU|btnP/.test(htmlSrc) && !/#dpad|#btnU/.test(cssSrc) && !/Ctl\./.test(gsrc), 'the bottom direction / pause buttons are removed');
+ok(/Math\.sin\(now \/ 230/.test(gsrc) && /cx\.scale\(s, s\)/.test(gsrc) && /bob/.test(gsrc), 'apples pulse and bob (drawing only)');
+const tops = (id) => +(new RegExp('#' + id + '\\{[^}]*?top:(\\d+)px').exec(cssSrc) || [0, 0])[1];
+ok(tops('flags') < 100 && tops('game') === 633 && tops('cam') >= 100 && tops('cam') + 223 < tops('likes') && tops('cam') + 223 < tops('rules'), 'layout: flag bar on top, board lower, camera does not overlap the like bar');
+
+/* ---- flag artwork on the snake ---- */
+ok(R('FLAGS.every(f => typeof FlagArt[f.code] === "function")') && R('Object.keys(FlagArt).length') === 8, 'a drawing exists for each of the 8 flags');
+R('FLAGS.forEach(f => FlagTex.get(f.code))');          /* cache the flag pictures first */
+const arcs = [], imgs = []; ctxProxy.arc = (...a) => arcs.push(a); ctxProxy.drawImage = (...a) => imgs.push(a);
+const dotR = 3.2 * 62 / 44, dots = () => arcs.filter(a => Math.abs(a[2] - dotR) < .01).length;
+R('S.lock=0;newLevel();S.skin={h:250,s:100,l:55}'); R('draw()'); const dotsColor = dots(); arcs.length = 0; imgs.length = 0;
+R('S.skin=Object.assign({},SKINS.brazil)'); R('draw()');
+ok(dotsColor > 0 && dots() === 0, 'plain colors keep the dotted body; flag skins have NO dots (' + dotsColor + ' dots with a color, ' + dots() + ' with a flag)');
+ok(imgs.length === R('S.snake.length') && imgs.every(a => a[0] && a[0].width > 0 && a[3] === a[0].width / 2), 'with a flag, every body cell shows its slice of the flag picture (' + imgs.length + ' slices)');
+delete ctxProxy.arc; delete ctxProxy.drawImage; R('S.skin={h:250,s:100,l:55}');
+
+/* ---- human-like AI: shortcuts to the nearest apple, never touches itself ---- */
+R('S.paused=false;S.lock=0;newLevel();S.apples=[];S.pre=0');
+const ai = R(`(()=>{const M=N*N,P=S.pos,h=S.snake[0],ih=P[h.y*N+h.x];let pick=null;
+  for(let c=0;c<M;c++){const x=c%N,y=c/N|0,da=(P[c]-ih+M)%M,md=Math.abs(x-h.x)+Math.abs(y-h.y);if(da>=30&&da<=60&&md+6<=da&&!S.snake.some(p=>p.x===x&&p.y===y)){pick={x,y,da,md};break}}
+  if(!pick)return null;S.apples=[{x:pick.x,y:pick.y,c:0}];let steps=0,bad=false;
+  while(S.apples.length&&steps<200){step();steps++;if(new Set(S.snake.map(p=>p.y*N+p.x)).size!==S.snake.length){bad=true;break}}
+  return{steps,da:pick.da,md:pick.md,bad,eaten:!S.apples.length}})()`);
+ok(ai && ai.eaten && !ai.bad && ai.steps < ai.da, 'AI cuts straight to an apple: ' + (ai && ai.steps) + ' steps instead of ' + (ai && ai.da) + ' along the path (straight-line distance ' + (ai && ai.md) + ')');
+const stab = R(`(()=>{const out=[];for(let lv=0;lv<8;lv++){S.lock=0;S.paused=false;newLevel();let t=0,coll=false,hole=0;
+  while(!S.lock&&t<200000){step();t++;if(t%12===0&&(S.pre<=0||!S.apples.length))trailApple(1);if(new Set(S.snake.map(p=>p.y*N+p.x)).size!==S.snake.length){coll=true;break}}
+  out.push({len:S.snake.length,coll,t,done:!!S.lock})}return out})()`);
+ok(stab.every(s => s.len === 196 && !s.coll && s.done), '8 full levels with the new AI: no self-collision, the board is filled every time (' + stab.map(s => (s.t * 0.169 / 60).toFixed(1) + ' min').join(', ') + ')');
+
 /* ---- likes: real vs test ---- */
+R('S.lock=0;S.paused=false;newLevel();S.apples=[]');   /* a fresh level: the previous test filled the whole board */
 R('Stats.live=false;Stats.test=0;Stats.real=null'); const g1 = R('S.apples.filter(a=>a.c==="o").length'); R('Stats.testLike(50)'); ok(R('Stats.test') === 50 && R('S.apples.filter(a=>a.c==="o").length') >= g1 + 20, 'like goal reached (50): +20 gold apples (plus the per-like apples)');
 R('Stats.setLive(true);Stats.real=120'); R('Stats.testLike(10)'); ok(R('Stats.real') === 120 && R('Stats.test') === 50, 'while YouTube is LIVE, test likes do not change the real counter');
 
