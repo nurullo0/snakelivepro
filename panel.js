@@ -2,8 +2,8 @@
 /* Snake LIVE PRO - control panel (opened by pressing the top-left corner for 1.5 s) and application start-up. */
 const el = (tag, props, ...kids) => { const e = document.createElement(tag); Object.assign(e, props || {}); kids.forEach(k => e.append(k)); return e; };
 const Cam = {
-  cfg: Object.assign({ w: 299, x: 690, y: 58, on: false, mode: "webcam" }, ld("cam2", {})), stream: null, url: null, active: false,
-  apply() { const c = $("cam"); c.style.width = this.cfg.w + "px"; c.style.height = Math.round(this.cfg.w * 9 / 16) + "px"; c.style.left = this.cfg.x + "px"; c.style.top = this.cfg.y + "px"; c.classList.toggle("vf", this.cfg.mode === "video"); sv("cam2", this.cfg); },
+  cfg: Object.assign({ w: 396, x: 654, y: 104, on: false, mode: "webcam" }, ld("cam4", {})), stream: null, url: null, active: false,
+  apply() { const c = $("cam"); c.style.width = this.cfg.w + "px"; c.style.height = Math.round(this.cfg.w * 9 / 16) + "px"; c.style.left = this.cfg.x + "px"; c.style.top = this.cfg.y + "px"; c.classList.toggle("vf", this.cfg.mode === "video"); sv("cam4", this.cfg); },
   stop() {
     const v = $("vid"), em = document.querySelector("#cam em");
     if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; }
@@ -78,16 +78,17 @@ const Panel = (() => {
     /* --- Tests --- */
     [d, b] = sec("Tests (never touch real YouTube statistics)");
     const sel = el("select", {}, ...Gifts.defs.map(g => el("option", { value: g.id, textContent: g.name })));
-    const colorSel = el("select", {}, ...Object.keys(SKINS).map(c => el("option", { value: c, textContent: c })));
+    const colorSel = el("select", {}, ...Object.keys(SKINS).filter(c => !SKINS[c].bands).map(c => el("option", { value: c, textContent: c })));
+    const flagSel = el("select", {}, ...FLAGS.map(f => el("option", { value: f.code, textContent: f.name })));
     b.append(row("Gift", sel), btn("Test Gift", () => { Test.gift(sel.value); peek(5000); }), btn("Test Super Chat", () => { Test.superchat(3); peek(5000); }), btn("Test Super Sticker", () => { Test.supersticker(2); peek(5000); }),
-      btn("Test Membership Gift", () => { Test.membershipGift(5); peek(5000); }), row("Chat color", colorSel), btn("Test Color Command", () => { Test.color(colorSel.value); peek(4000); }), btn("Test Like (+10)", () => { Test.like(10); peek(4000); }), btn("Test Subscriber", () => { Test.subscriber(); peek(5000); }),
+      btn("Test Membership Gift", () => { Test.membershipGift(5); peek(5000); }), row("Chat color", colorSel), btn("Test Color Command", () => { Test.color(colorSel.value); peek(4000); }), row("Flag", flagSel), btn("Test Flag Command", () => { Test.flag(flagSel.value); peek(4000); }), btn("Test Like (+10)", () => { Test.like(10); peek(4000); }), btn("Test Subscriber", () => { Test.subscriber(); peek(5000); }),
       btn("Queue stress test (30 gifts)", () => { Test.flood(30); say("30 test gifts queued: watch Gift Reader."); refresh(); }), btn("Simulate internet loss (10 s)", () => { YT.simulateOffline(10000); say("Connection dropped; it will reconnect automatically."); }, "warn")); sheet.append(d);
     /* --- Game --- */
     [d, b] = sec("Game");
     const spv = el("span", { textContent: S.speedPct + "%" }), spr = el("input", { type: "range", min: 50, max: 150, step: 1, value: S.speedPct }); spr.oninput = () => { Game.setSpeed(spr.value); spv.textContent = S.speedPct + "%"; };
     b.append(row("Speed (100% = base speed)", spv), spr,
       row("Show gift cards (turn on when gifts are available)", chk(Gifts.showGifts, v => { Gifts.showGifts = v; Gifts.save(); Gifts.applyLayout(); })),
-      row("Chat color commands (RED, BLUE, ...)", chk(Color.enabled, v => { Color.enabled = v; Color.save(); })),
+      row("Chat color & flag commands (RED, BLUE, USA, ...)", chk(Color.enabled, v => { Color.enabled = v; Color.save(); })),
       btn("Game Pause", () => Game.pause()), btn("Game Resume", () => { Game.resume(); }), btn("Restart Game", () => Game.restart()), btn("Level +1", () => Game.nextLevel()), btn("Fullscreen", () => document.documentElement.requestFullscreen && document.documentElement.requestFullscreen())); sheet.append(d);
     /* --- Sound --- */
     [d, b] = sec("Sound Settings");
