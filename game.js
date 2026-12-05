@@ -2,14 +2,14 @@
 /* Snake LIVE PRO - game engine.
  * An auto-playing snake follows a random Hamiltonian cycle (a closed path through all 400 cells), so it never
  * hits itself and always ends by filling the whole board. Gifts change the game state through the `Fx` object. */
-const N = 20, C = 44, W = N * C, D = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const N = 14, C = 62, W = N * C, D = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const $ = id => document.getElementById(id);
 const ld = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
 const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 const rnd = n => Math.random() * n | 0, sleep = ms => new Promise(r => setTimeout(r, ms));
 const cv = $("cv"), cx = cv.getContext("2d"); cv.width = cv.height = W;
-const CFG = { gap: 50, stepMs: 169, turboMs: 86, spawnMs: 2000, growEvery: 2 };   /* tunable constants. stepMs = base delay per step (164 ms + 3% = 169 ms); the speed slider scales it */
-const S = { lvl: ld("lvl", 1), snake: [], dir: [1, 0], apples: [], cyc: null, pos: null, pre: 0, cnt: 0, skin: { h: 250, s: 100, l: 55 }, speedPct: ld("speedPct", 100), ag: false, turbo: 0, paused: true, lock: 0, fx: [], eaten: 0 };
+const CFG = { oldGap: 50, startFill: 0.6, stepMs: 169, turboMs: 86, spawnMs: 2000, growEvery: 2 };   /* tunable constants. stepMs = base delay per step (164 ms + 3% = 169 ms); the speed slider scales it */
+const S = { lvl: ld("lvl", 1), snake: [], dir: [1, 0], apples: [], cyc: null, pos: null, pre: 0, cnt: 0, skin: { h: 250, s: 100, l: 55 }, bc: 0, speedPct: ld("speedPct", 100), ag: false, turbo: 0, paused: true, lock: 0, fx: [], eaten: 0 };
 
 /* ---------- sound engine: every sound has its own switch and volume ---------- */
 const Snd = (() => {
@@ -91,9 +91,10 @@ function showBanner(kind, extra) { const [a, b] = Hooks.banner(kind, Object.assi
 function newLevel() {
   S.eaten = 0; S.cnt = 0; S.apples = []; genCycle();
   const M = N * N, s = rnd(M);
-  S.snake = [0, 1, 2].map(i => { const q = S.cyc[(s - i + M) % M]; return { x: q % N, y: q / N | 0 }; });
+  S.snake = [0, 1, 2].map(i => { const q = S.cyc[(s - i + M) % M]; return { x: q % N, y: q / N | 0, c: 2 - i }; }); S.bc = 3;   /* c = body-segment counter: flag stripes stay attached to the body */
   S.dir = [S.snake[0].x - S.snake[1].x, S.snake[0].y - S.snake[1].y];
-  const skip = new Set(); for (let j = 0; j < CFG.gap; j++) skip.add(1 + Math.floor((j + Math.random()) * (M - 3) / CFG.gap));   /* apple-less cells, spread over the whole path */
+  const want = Math.round((M - 3 - CFG.oldGap) * CFG.startFill), skips = M - 3 - want;   /* start apples = 60% of the old rule (cells - 3 - 50): 40% fewer, so a level lasts longer */
+  const skip = new Set(); for (let j = 0; j < skips; j++) { const lo = Math.floor(j * (M - 3) / skips), hi = Math.floor((j + 1) * (M - 3) / skips); skip.add(1 + lo + rnd(Math.max(1, hi - lo))); }   /* one apple-less cell per equal slice of the path: exactly `skips` distinct cells */   /* apple-less cells, spread over the whole path */
   for (let k = 1; k <= M - 3; k++) { if (skip.has(k)) continue; const q = S.cyc[(s + k) % M]; S.apples.push({ x: q % N, y: q / N | 0, c: 0 }); }
   S.pre = S.apples.length;
   $("lvl").textContent = "LEVEL " + S.lvl; sv("lvl", S.lvl); S.lock = 0; $("ban").style.display = "none"; Hooks.level(S.lvl);
@@ -101,27 +102,34 @@ function newLevel() {
 function win() { S.lock = 1; Snd.play("win"); showBanner("win", { level: S.lvl + 1, tier: tier(S.lvl + 1) }); setTimeout(() => { S.lvl++; newLevel(); }, 2200); }
 function die() { if (S.lock) return; S.lock = 1; Snd.play("lose"); showBanner("lose"); setTimeout(newLevel, 1800); }
 function rip() { const o = $("over"); o.textContent = ""; o.append("RIP", document.createElement("br"), "LIVE ⚰️"); o.style.display = "flex"; Snd.play("lose"); S.lock = 1; setTimeout(() => { o.style.display = "none"; S.lvl = 1; newLevel(); }, 3500); }
-function bomb() { const x = rnd(N), y = rnd(N); Snd.play("bomb"); S.fx.push({ t: "boom", x, y, u: Date.now() + 700 }); S.apples = S.apples.filter(a => Math.hypot(a.x - x, a.y - y) > 3); S.pre = Math.min(S.pre, S.apples.length); }
+function bomb() { const x = rnd(N), y = rnd(N); Snd.play("bomb"); S.fx.push({ t: "boom", x, y, u: Date.now() + 700 }); S.apples = S.apples.filter(a => Math.hypot(a.x - x, a.y - y) > 2.2); S.pre = Math.min(S.pre, S.apples.length); }
 
-/* ---------- control pad: lights up when the snake turns (like a person pressing it); the middle button pauses / resumes ---------- */
-const Ctl = {
-  key(d) { return d[0] === 1 ? "R" : d[0] === -1 ? "L" : d[1] === -1 ? "U" : "D"; },
-  flash(k) { const b = $("btn" + k); if (!b) return; b.classList.add("press"); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove("press"), 160); },
-  sync() { const b = $("btnP"), t = S.paused ? "▶\uFE0E" : "❚❚"; if (b.textContent !== t) b.textContent = t; },
-  init() {
-    ["U", "L", "R", "D"].forEach(k => $("btn" + k).addEventListener("pointerdown", () => Ctl.flash(k)));   /* looks pressed, but the snake keeps following its own path */
-    $("btnP").addEventListener("click", () => { S.paused ? Game.resume() : Game.pause(); Ctl.sync(); Ctl.flash("P"); });
-  }
-};
-
-/* ---------- one game step ---------- */
+/* ---------- one game step: human-like steering that is always safe ----------
+ * The board keeps a closed path (cycle) through all cells. The snake's body is always an ordered stretch of that path, so every cell at
+ * "cycle distance" 1 .. dT-1 in front of the head is guaranteed free. The snake may jump to ANY neighbouring cell inside that safe zone, which
+ * lets it cut straight toward the nearest apple (like a person would) without ever touching its own body or trapping itself.
+ * With no apple in reach it simply follows its own tail trail along the path. */
 function step() {
   if (S.paused || S.lock) return;
-  const M = N * N, h = S.snake[0], ih = S.pos[h.y * N + h.x];
-  if (S.snake.length >= M) return win();
-  const c = S.cyc[(ih + 1) % M], pk = { x: c % N, y: c / N | 0 }, d = [pk.x - h.x, pk.y - h.y];
-  if (d[0] !== S.dir[0] || d[1] !== S.dir[1]) { Snd.play("move"); Ctl.flash(Ctl.key(d)); }
-  S.dir = d; S.snake.unshift(pk);
+  const M = N * N, P = S.pos, L = S.snake.length, h = S.snake[0], tl = S.snake[L - 1], ih = P[h.y * N + h.x];
+  if (L >= M) return win();
+  const dT = (P[tl.y * N + tl.x] - ih + M) % M, lim = Math.max(1, dT - 1);        /* safe zone: cycle distance 1 .. lim in front of the head */
+  let best = null, bm = 1e9;
+  for (const a of S.apples) {                                                      /* target: the nearest apple (straight-line) inside the safe zone */
+    const da = (P[a.y * N + a.x] - ih + M) % M; if (da < 1 || da > lim) continue;
+    const md = Math.abs(a.x - h.x) + Math.abs(a.y - h.y); if (md < bm || (md === bm && da < best.da)) { bm = md; best = { a, da }; }
+  }
+  const maxd = best ? best.da : 1, cs = [];                                        /* never jump past the target apple; no target = follow the path */
+  for (const d of D) {
+    const x = h.x + d[0], y = h.y + d[1]; if (x < 0 || y < 0 || x >= N || y >= N) continue;
+    const dn = (P[y * N + x] - ih + M) % M; if (dn < 1 || dn > maxd) continue;
+    cs.push({ x, y, d, dn, md: best ? Math.abs(best.a.x - x) + Math.abs(best.a.y - y) : 0, straight: d[0] === S.dir[0] && d[1] === S.dir[1] ? 1 : 0 });
+  }
+  if (!cs.length) return win();                                                    /* cannot happen: the next cell of the path is always a candidate */
+  cs.sort((u, v) => u.md - v.md || v.straight - u.straight || v.dn - u.dn);        /* closest to the apple, then keep going straight, then the bigger safe jump */
+  const pk = cs[0], d = pk.d;
+  if (d[0] !== S.dir[0] || d[1] !== S.dir[1]) Snd.play("move");
+  S.dir = d; S.snake.unshift({ x: pk.x, y: pk.y, c: S.bc++ });
   const ai = S.apples.findIndex(a => a.x === pk.x && a.y === pk.y); let grow = false;
   if (ai >= 0) { S.apples.splice(ai, 1); S.eaten++; Snd.play("eat"); if (S.pre > 0) { S.pre--; grow = true; } else { S.cnt++; grow = S.cnt % CFG.growEvery === 0; } }
   if (!grow) S.snake.pop();
@@ -140,37 +148,117 @@ const Fx = {
   none() {}
 };
 
+/* ---------- country flags: real mini-flag artwork printed on the snake (one flag per 2 body cells) ---------- */
+function star(c, x, y, r) { c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * .4 : r; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.closePath(); c.fill(); }
+function disc(c, x, y, r) { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); }
+const FlagArt = {
+  usa(c, w, h) {            /* 13 red/white stripes, navy canton with white stars */
+    const sh = h / 13; for (let i = 0; i < 13; i++) { c.fillStyle = i % 2 ? "#ffffff" : "#b22234"; c.fillRect(0, i * sh, w, sh + 1); }
+    const cw = w * .42, ch = sh * 7; c.fillStyle = "#3c3b6e"; c.fillRect(0, 0, cw, ch); c.fillStyle = "#ffffff";
+    for (let r = 0; r < 3; r++) for (let q = 0; q < 4; q++) star(c, cw * (q + .5) / 4, ch * (r + .5) / 3, ch / 8.5);
+  },
+  brazil(c, w, h) {         /* green field, yellow diamond, blue globe with a white band */
+    c.fillStyle = "#009b3a"; c.fillRect(0, 0, w, h);
+    c.fillStyle = "#fedf00"; c.beginPath(); c.moveTo(w * .5, h * .08); c.lineTo(w * .9, h * .5); c.lineTo(w * .5, h * .92); c.lineTo(w * .1, h * .5); c.closePath(); c.fill();
+    c.fillStyle = "#002776"; disc(c, w / 2, h / 2, h * .3);
+    c.strokeStyle = "#ffffff"; c.lineWidth = h * .06; c.beginPath(); c.arc(w / 2, h * .85, h * .5, 4.14, 5.28); c.stroke();
+  },
+  uzbekistan(c, w, h) {     /* blue / white / green with thin red lines, white crescent and 12 stars */
+    const b = h * .335, r = h * .02, m = h * .29;
+    c.fillStyle = "#1eb4e8"; c.fillRect(0, 0, w, b); c.fillStyle = "#ce1126"; c.fillRect(0, b, w, r + 1);
+    c.fillStyle = "#ffffff"; c.fillRect(0, b + r, w, m); c.fillStyle = "#ce1126"; c.fillRect(0, b + r + m, w, r + 1);
+    c.fillStyle = "#27ae48"; c.fillRect(0, b + 2 * r + m, w, h);
+    c.fillStyle = "#ffffff"; disc(c, w * .12, b * .5, b * .36); c.fillStyle = "#1eb4e8"; disc(c, w * .12 + b * .13, b * .5, b * .3);
+    c.fillStyle = "#ffffff"; for (let row = 0; row < 3; row++) for (let i = 0; i < 3 + row; i++) star(c, w * (.25 + i * .05), b * (.22 + row * .28), b * .11);
+  },
+  uk(c, w, h) {             /* Union Jack: blue field, white and red diagonals, white and red cross */
+    c.fillStyle = "#012169"; c.fillRect(0, 0, w, h);
+    c.strokeStyle = "#ffffff"; c.lineWidth = h * .2; c.beginPath(); c.moveTo(0, 0); c.lineTo(w, h); c.moveTo(w, 0); c.lineTo(0, h); c.stroke();
+    c.strokeStyle = "#c8102e"; c.lineWidth = h * .08; c.beginPath(); c.moveTo(0, 0); c.lineTo(w, h); c.moveTo(w, 0); c.lineTo(0, h); c.stroke();
+    c.fillStyle = "#ffffff"; c.fillRect(w / 2 - h * .17, 0, h * .34, h); c.fillRect(0, h / 2 - h * .17, w, h * .34);
+    c.fillStyle = "#c8102e"; c.fillRect(w / 2 - h * .1, 0, h * .2, h); c.fillRect(0, h / 2 - h * .1, w, h * .2);
+  },
+  turkey(c, w, h) {         /* red field, white crescent and star */
+    c.fillStyle = "#e30a17"; c.fillRect(0, 0, w, h); const x0 = w * .36, R = h * .31;
+    c.fillStyle = "#ffffff"; disc(c, x0, h / 2, R); c.fillStyle = "#e30a17"; disc(c, x0 + R * .28, h / 2, R * .8); c.fillStyle = "#ffffff"; star(c, x0 + R * 1.25, h / 2, R * .42);
+  },
+  germany(c, w, h) {        /* black, red, gold horizontal stripes */
+    c.fillStyle = "#1b1b1b"; c.fillRect(0, 0, w, h / 3 + 1); c.fillStyle = "#dd0000"; c.fillRect(0, h / 3, w, h / 3 + 1); c.fillStyle = "#ffce00"; c.fillRect(0, h * 2 / 3, w, h / 3 + 1);
+  },
+  japan(c, w, h) {          /* white field with the red sun */
+    c.fillStyle = "#ffffff"; c.fillRect(0, 0, w, h); c.fillStyle = "#bc002d"; disc(c, w / 2, h / 2, h * .3);
+  },
+  france(c, w, h) {         /* blue, white, red vertical stripes */
+    c.fillStyle = "#0055a4"; c.fillRect(0, 0, w / 3 + 1, h); c.fillStyle = "#ffffff"; c.fillRect(w / 3, 0, w / 3 + 1, h); c.fillStyle = "#ef4135"; c.fillRect(w * 2 / 3, 0, w / 3 + 1, h);
+  }
+};
+const FLAG_CELLS = 2;       /* one whole flag is spread over 2 body cells */
+const FlagTex = {
+  cache: {},
+  get(code) {               /* the flag as a picture the size of 2 cells (drawn at 2x for sharpness) */
+    const key = code + ":" + C; if (this.cache[key]) return this.cache[key];
+    const cv2 = document.createElement("canvas"); cv2.width = Math.round(FLAG_CELLS * C * 2); cv2.height = Math.round(C * .92 * 2);
+    FlagArt[code](cv2.getContext("2d"), cv2.width, cv2.height); return (this.cache[key] = cv2);
+  }
+};
+/* draws the body cell by cell: every cell shows its half of the flag, flags stay upright on horizontal runs and turn with the body on vertical runs */
+function drawFlagBody(sn, pts, code) {
+  const tex = FlagTex.get(code), Wd = C * .92;
+  cx.lineCap = "round"; cx.lineJoin = "round"; cx.beginPath(); pts.forEach((p, i) => i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1]));
+  cx.strokeStyle = "#a5aab0"; cx.lineWidth = Wd + 6; cx.stroke();          /* thin light outline: dark stripes stay visible on the black board */
+  for (let i = sn.length - 1; i >= 0; i--) {                               /* tail to head */
+    const p = sn[i], nx = i > 0 ? sn[i - 1] : null, dx = nx ? nx.x - p.x : S.dir[0], dy = nx ? nx.y - p.y : S.dir[1];
+    let u = p.c % FLAG_CELLS, ang = 0;
+    if (dx === -1) u = FLAG_CELLS - 1 - u; else if (dy === 1) ang = Math.PI / 2; else if (dy === -1) ang = -Math.PI / 2;
+    cx.save(); cx.translate(p.x * C + C / 2, p.y * C + C / 2); cx.rotate(ang);
+    cx.drawImage(tex, u * tex.width / FLAG_CELLS, 0, tex.width / FLAG_CELLS, tex.height, -C / 2 - .5, -Wd / 2, C + 1, Wd);
+    cx.restore();
+  }
+}
+
 /* ---------- drawing (limited to about 30 fps to save battery) ---------- */
-function draw(t){
- if(t&&t-(draw.l||0)<30){requestAnimationFrame(draw);return}draw.l=t||0;
- cx.clearRect(0,0,W,W);const now=Date.now();
- cx.font=(C*.78)+"px serif";cx.textAlign="center";cx.textBaseline="middle";
- for(const a of S.apples){const px=a.x*C+C/2,py=a.y*C+C/2;
-  if(a.c==="o"){cx.fillStyle="#ffd23f";cx.strokeStyle="#c98f00";cx.lineWidth=3;cx.beginPath();cx.arc(px,py+2,C*.33,0,7);cx.fill();cx.stroke();
-   cx.fillStyle="#fff9";cx.beginPath();cx.arc(px-C*.1,py-C*.02,C*.08,0,7);cx.fill();
-   cx.fillStyle="#8a5a00";cx.fillRect(px-1.5,py-C*.42,3,C*.14);
-   cx.fillStyle="#7bd84a";cx.beginPath();cx.ellipse(px+C*.12,py-C*.32,C*.12,C*.06,-.5,0,7);cx.fill()}
-  else cx.fillText(S.ag?"🍏":"🍎",px,py+2)}
- const sn=S.snake;
- if(sn.length){
-  const pts=sn.map(p=>[p.x*C+C/2,p.y*C+C/2]);if(pts.length<2)pts.push([pts[0][0]+.1,pts[0][1]]);
-  cx.lineCap="round";cx.lineJoin="round";cx.beginPath();
-  pts.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));
-  cx.lineWidth=C*.92;
-  if(S.skin.rainbow){   /* rainbow: the hue runs along the body and slowly moves */
-   for(let i=0;i<pts.length-1;i+=5){cx.beginPath();const e=Math.min(i+6,pts.length);for(let j=i;j<e;j++)j===i?cx.moveTo(pts[j][0],pts[j][1]):cx.lineTo(pts[j][0],pts[j][1]);cx.strokeStyle=`hsl(${(i*4+now/12)%360} 100% 55%)`;cx.stroke()}
-  }else{cx.strokeStyle=`hsl(${S.skin.h} ${S.skin.s}% ${S.skin.l}%)`;cx.stroke()}
-  cx.fillStyle="#000";cx.beginPath();
-  for(const p of pts)for(const[a,b]of[[-1,-1],[1,-1],[-1,1],[1,1]]){const dx=p[0]+a*C*.2,dy=p[1]+b*C*.2;cx.moveTo(dx+3.2,dy);cx.arc(dx,dy,3.2,0,7)}
-  cx.fill();
-  const px=pts[0][0],py=pts[0][1],d=S.dir,ex=-d[1],ey=d[0];
-  cx.fillStyle="#ff2fa8";for(const s of[-1,1]){cx.beginPath();cx.arc(px+d[0]*7+ex*s*9,py+d[1]*7+ey*s*9,8,0,7);cx.fill()}
-  cx.fillStyle="#fff";for(const s of[-1,1]){cx.beginPath();cx.arc(px+d[0]*9+ex*s*9,py+d[1]*9+ey*s*9,3,0,7);cx.fill()}}
- S.fx=S.fx.filter(f=>f.u>now);
- for(const f of S.fx){const k=(f.u-now)/700;
-  if(f.t==="boom"){cx.fillStyle=`rgba(255,${150*k|0},0,${k})`;cx.beginPath();cx.arc(f.x*C+C/2,f.y*C+C/2,C*3.5*(1.2-k*.6),0,7);cx.fill()}
-  else{cx.font=(C*1.3)+"px serif";cx.fillText(f.e,f.x*C+C/2,f.y*C-(1-(f.u-now)/1200)*30)}}
- requestAnimationFrame(draw)}
+function draw(t) {
+  if (t && t - (draw.l || 0) < 30) { requestAnimationFrame(draw); return; } draw.l = t || 0;
+  cx.clearRect(0, 0, W, W); const now = Date.now(), k = C / 44;
+  cx.font = (C * .78) + "px serif"; cx.textAlign = "center"; cx.textBaseline = "middle";
+  /* apples: heartbeat pulse + gentle bobbing. Only the drawing moves; the apple's cell (collision) never changes. */
+  for (const a of S.apples) {
+    const ph = ((a.x * 7 + a.y * 13) % 10) * .63, s = 1 + .13 * Math.sin(now / 230 + ph), bob = Math.sin(now / 330 + ph) * C * .045;
+    cx.save(); cx.translate(a.x * C + C / 2, a.y * C + C / 2 + bob); cx.scale(s, s);
+    if (a.c === "o") {
+      cx.fillStyle = "#ffd23f"; cx.strokeStyle = "#c98f00"; cx.lineWidth = 3 * k; cx.beginPath(); cx.arc(0, 2, C * .33, 0, 7); cx.fill(); cx.stroke();
+      cx.fillStyle = "#fff9"; cx.beginPath(); cx.arc(-C * .1, -C * .02, C * .08, 0, 7); cx.fill();
+      cx.fillStyle = "#8a5a00"; cx.fillRect(-1.5 * k, -C * .42, 3 * k, C * .14);
+      cx.fillStyle = "#7bd84a"; cx.beginPath(); cx.ellipse(C * .12, -C * .32, C * .12, C * .06, -.5, 0, 7); cx.fill();
+    } else cx.fillText(S.ag ? "🍏" : "🍎", 0, 2);
+    cx.restore();
+  }
+  const sn = S.snake;
+  if (sn.length) {
+    const pts = sn.map(p => [p.x * C + C / 2, p.y * C + C / 2]); if (pts.length < 2) pts.push([pts[0][0] + .1, pts[0][1]]);
+    cx.lineCap = "round"; cx.lineJoin = "round"; cx.lineWidth = C * .92; const sk = S.skin;
+    if (sk.flag && FlagArt[sk.flag]) {
+      drawFlagBody(sn, pts, sk.flag);
+    } else if (sk.rainbow) {   /* rainbow: the hue runs along the body and slowly moves */
+      for (let i = 0; i < pts.length - 1; i += 5) { cx.beginPath(); const e = Math.min(i + 6, pts.length); for (let j = i; j < e; j++) j === i ? cx.moveTo(pts[j][0], pts[j][1]) : cx.lineTo(pts[j][0], pts[j][1]); cx.strokeStyle = "hsl(" + ((i * 4 + now / 12) % 360) + " 100% 55%)"; cx.stroke(); }
+    } else {
+      cx.beginPath(); pts.forEach((p, i) => i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1])); cx.strokeStyle = "hsl(" + sk.h + " " + sk.s + "% " + sk.l + "%)"; cx.stroke();
+    }
+    if (!sk.flag) {          /* the dotted body is only for plain colors; flags stay clean */
+      cx.fillStyle = "#000"; cx.beginPath();
+      for (const p of pts) for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const dx = p[0] + a * C * .2, dy = p[1] + b * C * .2; cx.moveTo(dx + 3.2 * k, dy); cx.arc(dx, dy, 3.2 * k, 0, 7); }
+      cx.fill();
+    }
+    const px = pts[0][0], py = pts[0][1], d = S.dir, ex = -d[1], ey = d[0];
+    cx.fillStyle = "#ff2fa8"; for (const s of [-1, 1]) { cx.beginPath(); cx.arc(px + d[0] * 7 * k + ex * s * 9 * k, py + d[1] * 7 * k + ey * s * 9 * k, 8 * k, 0, 7); cx.fill(); }
+    cx.fillStyle = "#fff"; for (const s of [-1, 1]) { cx.beginPath(); cx.arc(px + d[0] * 9 * k + ex * s * 9 * k, py + d[1] * 9 * k + ey * s * 9 * k, 3 * k, 0, 7); cx.fill(); }
+  }
+  S.fx = S.fx.filter(f => f.u > now);
+  for (const f of S.fx) { const q = (f.u - now) / 700;
+    if (f.t === "boom") { cx.fillStyle = "rgba(255," + (150 * q | 0) + ",0," + q + ")"; cx.beginPath(); cx.arc(f.x * C + C / 2, f.y * C + C / 2, C * 3.5 * (1.2 - q * .6), 0, 7); cx.fill(); }
+    else { cx.font = (C * 1.3) + "px serif"; cx.fillText(f.e, f.x * C + C / 2, f.y * C - (1 - (f.u - now) / 1200) * 30); } }
+  requestAnimationFrame(draw);
+}
 
 /* ---------- main loop: constant speed, independent of the frame rate ---------- */
 let lastT = 0, acc = 0;
@@ -189,7 +277,7 @@ const Game = {
   start() {
     newLevel(); draw(); requestAnimationFrame(t => { lastT = t; loop(t); });
     if (!spawnTimer) spawnTimer = setInterval(() => { if (!S.paused && !S.lock && (S.pre <= 0 || !S.apples.length)) trailApple(1); }, CFG.spawnMs);
-    fit(); addEventListener("resize", fit); Ctl.init(); setInterval(() => Ctl.sync(), 250);
+    fit(); addEventListener("resize", fit);
   }
 };
 function fit() { const s = Math.min(innerWidth / 1080, innerHeight / 1920); $("stage").style.transform = "scale(" + s + ") translate(-50%,-50%)"; }
