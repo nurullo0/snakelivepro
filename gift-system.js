@@ -56,7 +56,7 @@ const Popup = {
     if (o.icon !== undefined && ICON[o.icon]) gi.innerHTML = ICON[o.icon]; else { gi.textContent = this.ICONS[kind] || "🎁"; gi.style.fontSize = "150px"; }   /* ICON entries are constants of this file */
     const box = document.createElement("div"), b = document.createElement("b"), sp = document.createElement("span"), em = document.createElement("em");
     b.textContent = L[0] || ""; sp.textContent = L[1] || ""; em.textContent = L[2] || ""; box.append(b, sp, em); el.append(gi, box);
-    el.style.setProperty("--pc", this.cfg.color); el.style.setProperty("--pfs", this.cfg.scale); el.style.top = { top: "300px", middle: "660px", bottom: "1000px" }[this.cfg.pos] || "660px";
+    el.style.setProperty("--pc", this.cfg.color); el.style.setProperty("--pfs", this.cfg.scale); el.style.top = { top: "415px", middle: "775px", bottom: "1115px" }[this.cfg.pos] || "775px";
     el.style.display = "flex"; el.classList.remove("pop"); if (this.cfg.anim) { void el.offsetWidth; el.classList.add("pop"); }
     clearTimeout(this.t); this.t = setTimeout(() => { el.style.display = "none"; }, ms); return ms;
   }
@@ -75,12 +75,24 @@ const Note = {
 /* ---------- free interaction 1: viewers type a color name in the live chat ---------- */
 const SKINS = { red: { h: 0, s: 100, l: 50 }, blue: { h: 215, s: 100, l: 55 }, green: { h: 125, s: 100, l: 45 }, yellow: { h: 55, s: 100, l: 50 }, purple: { h: 275, s: 100, l: 55 }, pink: { h: 325, s: 100, l: 62 },
   orange: { h: 28, s: 100, l: 52 }, cyan: { h: 185, s: 100, l: 50 }, white: { h: 0, s: 0, l: 95 }, gold: { h: 43, s: 100, l: 47 }, rainbow: { rainbow: true } };
+/* country flags: the snake gets the flag's stripes (2 cells per stripe). Viewers type the country name; the bar at the top shows the flags. */
+const FLAGS = [
+  { code: "usa", e: "🇺🇸", name: "USA", bands: ["#d62839", "#ffffff", "#1d4ed8"] },
+  { code: "brazil", e: "🇧🇷", name: "Brazil", bands: ["#1fa33a", "#ffd500", "#1d4ed8", "#ffd500"] },
+  { code: "uzbekistan", e: "🇺🇿", name: "Uzbekistan", bands: ["#1eb4e8", "#d62839", "#ffffff", "#d62839", "#27ae48"] },
+  { code: "uk", e: "🇬🇧", name: "UK", bands: ["#1d3a8a", "#ffffff", "#d62839", "#ffffff"] },
+  { code: "turkey", e: "🇹🇷", name: "Turkey", bands: ["#e30a17", "#ffffff"] },
+  { code: "germany", e: "🇩🇪", name: "Germany", bands: ["#3a3a3a", "#dd0000", "#ffce00"] },
+  { code: "japan", e: "🇯🇵", name: "Japan", bands: ["#ffffff", "#bc002d"] },
+  { code: "france", e: "🇫🇷", name: "France", bands: ["#1d4ed8", "#ffffff", "#ef4135"] }
+];
+FLAGS.forEach(f => { SKINS[f.code] = { bands: f.bands, seg: 2, flag: f.code, label: f.name + " flag" }; });
 const Color = {
   enabled: ld("colorCommands", true), last: new Map(), cooldownMs: 3000, tm: 0,
   save() { sv("colorCommands", this.enabled); },
   apply(ev) {
     if (!this.enabled) return;
-    const name = String(ev.color || "").toLowerCase(), skin = SKINS[name]; if (!skin) return;
+    const isFlag = ev.kind === "chat_flag", name = String((isFlag ? ev.flag : ev.color) || "").toLowerCase(), skin = SKINS[name]; if (!skin || isFlag !== !!skin.bands) return;
     const user = String(ev.user || "viewer").slice(0, 40), who = user[0] === "@" ? user : "@" + user, key = ev.channelId || user, now = Date.now();
     if (now - (this.last.get(key) || 0) < this.cooldownMs) return Queue.log({ kind: "chat_color", user, text: name, test: !!ev.test }, "skipped: cool-down 3s");
     this.last.set(key, now); if (this.last.size > 3000) this.last.clear();
@@ -88,8 +100,9 @@ const Color = {
     Snd.play("gift"); this.toast(who, name); Queue.log({ kind: "chat_color", user, text: name, test: !!ev.test }, "done");
   },
   toast(who, name) {
-    const t = $("ctoast"), sk = SKINS[name]; t.textContent = who + " changed snake to " + name.toUpperCase() + "!";
-    t.style.color = sk.rainbow ? "#fff" : "hsl(" + sk.h + " " + sk.s + "% " + Math.max(sk.l, 55) + "%)"; t.style.borderColor = sk.rainbow ? "#fff" : "hsl(" + sk.h + " " + sk.s + "% " + sk.l + "%)";
+    const t = $("ctoast"), sk = SKINS[name]; t.textContent = who + " changed snake to " + (sk.label || name).toUpperCase() + "!";
+    t.style.color = sk.rainbow || sk.bands ? "#fff" : "hsl(" + sk.h + " " + sk.s + "% " + Math.max(sk.l, 55) + "%)";
+    t.style.borderColor = sk.rainbow ? "#fff" : sk.bands ? sk.bands[0] : "hsl(" + sk.h + " " + sk.s + "% " + sk.l + "%)";
     t.classList.toggle("rb", !!sk.rainbow); t.style.display = "flex"; clearTimeout(this.tm); this.tm = setTimeout(() => { t.style.display = "none"; }, 2500);
   }
 };
@@ -143,7 +156,7 @@ const Queue = {
   push(ev) {
     if (!ev || !ev.kind) return;
     if (ev.key) { if (this.seen.has(ev.key)) return; this.seen.set(ev.key, 1); if (this.seen.size > 5000) { let i = 0; for (const k of this.seen.keys()) { this.seen.delete(k); if (++i > 2500) break; } } }
-    if (ev.kind === "chat_color") return Color.apply(ev);
+    if (ev.kind === "chat_color" || ev.kind === "chat_flag") return Color.apply(ev);
     const j = this.job(ev); if (!j) return;
     if (j.def) {
       if (!Gifts.on(j.def)) return this.log(j, "skipped: gift disabled");
@@ -185,6 +198,7 @@ const Test = {
   membershipGift(n) { Queue.push(this.ev({ kind: "membership_gift", count: n || 5 })); },
   subscriber() { Queue.push(this.ev({ kind: "subscriber", user: "@new_subscriber" })); },
   like(n) { Stats.testLike(n || 10); },
+  flag(code) { Queue.push(this.ev({ kind: "chat_flag", flag: code || "usa", user: "@test_user", channelId: "test:" + (++testSeq) })); },
   color(name) { Queue.push(this.ev({ kind: "chat_color", color: name || "red", user: "@test_user", channelId: "test:" + (++testSeq) })); },
   flood(n) { for (let i = 0; i < (n || 30); i++) Queue.push(this.ev({ kind: "gift", giftName: Gifts.defs[rnd(6)].name, user: "@user" + (i % 7) })); }
 };
@@ -195,4 +209,14 @@ const Test = {
   Gifts.defs.forEach((g, i) => { const x = 96 + i * 111.5; cards.insertAdjacentHTML("beforeend", '<div class="card abs" style="left:' + x + 'px" data-i="' + i + '"><div class="ic">' + ICON[i] + '</div><div class="nm">' + g.name + '</div><div class="pr">🔹' + g.value + '</div></div><div class="lab abs" style="left:' + x + 'px">' + g.label + '</div>'); });
   cards.addEventListener("click", e => { const c = e.target.closest(".card"); if (c && Gifts.testCards) Test.gift(Gifts.defs[+c.dataset.i].id); });
   Stats.render(); Gifts.applyLayout();
+})();
+
+/* ---------- flag bar at the top of the screen; the flag of the snake's current skin is highlighted ---------- */
+const Flags = { chips: [], sync() { const a = S.skin.flag || ""; this.chips.forEach(c => c.el.classList.toggle("on", c.code === a)); $("flags").classList.toggle("act", !!a); } };
+(() => {
+  const bar = $("flags");
+  FLAGS.forEach(f => { const d = document.createElement("div"), e = document.createElement("canvas"), l = document.createElement("i"); d.className = "fl"; l.textContent = f.name;
+    e.width = 184; e.height = 104; e.className = "fcv"; FlagArt[f.code](e.getContext("2d"), 184, 104); d.append(e, l);      /* same artwork as on the snake: sharp on every phone, no emoji needed */
+    d.addEventListener("click", () => { if (Gifts.testCards) Test.flag(f.code); }); bar.append(d); Flags.chips.push({ code: f.code, el: d }); });
+  setInterval(() => Flags.sync(), 400); Flags.sync();
 })();
