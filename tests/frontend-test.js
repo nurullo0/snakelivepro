@@ -116,14 +116,15 @@ const tops = (id) => +(new RegExp('#' + id + '\\{[^}]*?top:(\\d+)px').exec(cssSr
 ok(tops('flags') < 100 && tops('game') === 633 && tops('cam') >= 100 && tops('cam') + 223 < tops('likes') && tops('cam') + 223 < tops('rules'), 'layout: flag bar on top, board lower, camera does not overlap the like bar');
 
 /* ---- flag artwork on the snake ---- */
-ok(R('FLAGS.every(f => typeof FlagArt[f.code] === "function")') && R('Object.keys(FlagArt).length') === 8, 'a drawing exists for each of the 8 flags');
-R('FLAGS.forEach(f => FlagTex.get(f.code))');          /* cache the flag pictures first */
-const arcs = [], imgs = []; ctxProxy.arc = (...a) => arcs.push(a); ctxProxy.drawImage = (...a) => imgs.push(a);
+ok(R('FLAGS.every(f => typeof FlagArt[f.code] === "function" && typeof LongFlag[f.code] === "function")') && R('Object.keys(FlagArt).length') === 8 && R('Object.keys(LongFlag).length') === 8, 'each of the 8 flags has a head picture and a long-body drawing');
+R('FLAGS.forEach(f => FlagTex.head(f.code))');          /* cache the flag pictures first */
+const arcs = [], imgs = [], rects = []; ctxProxy.arc = (...a) => arcs.push(a); ctxProxy.drawImage = (...a) => imgs.push(a); ctxProxy.fillRect = (...a) => rects.push(a);
 const dotR = 3.2 * 62 / 44, dots = () => arcs.filter(a => Math.abs(a[2] - dotR) < .01).length;
-R('S.lock=0;newLevel();S.skin={h:250,s:100,l:55}'); R('draw()'); const dotsColor = dots(); arcs.length = 0; imgs.length = 0;
+R('S.lock=0;newLevel();S.skin={h:250,s:100,l:55}'); R('draw()'); const dotsColor = dots(); arcs.length = 0; imgs.length = 0; rects.length = 0;
 R('S.skin=Object.assign({},SKINS.brazil)'); R('draw()');
 ok(dotsColor > 0 && dots() === 0, 'plain colors keep the dotted body; flag skins have NO dots (' + dotsColor + ' dots with a color, ' + dots() + ' with a flag)');
-ok(imgs.length === R('S.snake.length') && imgs.every(a => a[0] && a[0].width > 0 && a[3] === a[0].width / 2), 'with a flag, every body cell shows its slice of the flag picture (' + imgs.length + ' slices)');
+const eyeR = 62 * .12; ok(imgs.length === 1 && imgs[0][0].width > 0 && imgs[0][3] === 93 && imgs[0][4] === 62 && rects.length >= R('S.snake.length') - 1 && arcs.filter(x => Math.abs(x[2] - eyeR) < .01).length === 2, 'flag snake: the head is ONE whole flag (93 x 62, with 2 eyes) and the body is drawn as a long ribbon (' + rects.length + ' stripe pieces)');
+ok(R('LONG_EVERY') === 9 && R('LongFlag.japan').toString().includes('emblemCell'), 'emblems (sun, crescent, diamond, cross-bar) are repeated every 9 cells instead of being stretched');
 delete ctxProxy.arc; delete ctxProxy.drawImage; R('S.skin={h:250,s:100,l:55}');
 
 /* ---- human-like AI: shortcuts to the nearest apple, never touches itself ---- */
