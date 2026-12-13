@@ -192,28 +192,61 @@ const FlagArt = {
     c.fillStyle = "#0055a4"; c.fillRect(0, 0, w / 3 + 1, h); c.fillStyle = "#ffffff"; c.fillRect(w / 3, 0, w / 3 + 1, h); c.fillStyle = "#ef4135"; c.fillRect(w * 2 / 3, 0, w / 3 + 1, h);
   }
 };
-const FLAG_CELLS = 2;       /* one whole flag is spread over 2 body cells */
-const FlagTex = {
+/* ---------- the flag snake: the HEAD is the whole flag, the BODY is one long flag-style ribbon ----------
+ * Stripes run along the full length of the body (and bend with it). Flags with an emblem keep the emblem undistorted:
+ * it is repeated every LONG_EVERY cells instead of being stretched. j = position counted from the tail (0 = tail), so the skin travels with the snake. */
+const LONG_EVERY = 9, LONG_AT = 4;
+function bands(c, Wd, list) { let y = -Wd / 2; for (const [f, col] of list) { c.fillStyle = col; c.fillRect(-C / 2 - .5, y, C + 1, f * Wd + .6); y += f * Wd; } }
+function emblemCell(j) { return j % LONG_EVERY === LONG_AT; }
+const LongFlag = {      /* each function draws ONE body cell in local coordinates: x along the body (tail -> head), y across, centre = cell centre */
+  germany(c, j, L, Wd) { bands(c, Wd, [[1 / 3, "#1b1b1b"], [1 / 3, "#dd0000"], [1 / 3, "#ffce00"]]); },
+  france(c, j, L, Wd) { const f = (j + .5) / L; c.fillStyle = f < 1 / 3 ? "#0055a4" : f < 2 / 3 ? "#ffffff" : "#ef4135"; c.fillRect(-C / 2 - .5, -Wd / 2, C + 1, Wd); },
+  usa(c, j, L, Wd) {    /* red/white stripes the whole length, navy canton with stars at the tail end (the hoist) */
+    const sh = Wd / 13; for (let i = 0; i < 13; i++) { c.fillStyle = i % 2 ? "#ffffff" : "#b22234"; c.fillRect(-C / 2 - .5, -Wd / 2 + i * sh, C + 1, sh + .6); }
+    if (j < 3) { const ch = sh * 7; c.fillStyle = "#3c3b6e"; c.fillRect(-C / 2 - .5, -Wd / 2, C + 1, ch); c.fillStyle = "#ffffff";
+      for (let r = 0; r < 3; r++) for (let q = 0; q < 5; q++) { const gx = (q + .5) / 5 * 3 * C - (j * C + C / 2); if (Math.abs(gx) <= C / 2) star(c, gx, -Wd / 2 + ch * (r + .5) / 3, ch / 7.5); } }
+  },
+  uzbekistan(c, j, L, Wd) {
+    bands(c, Wd, [[.335, "#1eb4e8"], [.02, "#ce1126"], [.29, "#ffffff"], [.02, "#ce1126"], [.335, "#27ae48"]]);
+    if (emblemCell(j)) { const cy = -Wd / 2 + Wd * .335 / 2; c.fillStyle = "#ffffff"; disc(c, -C * .12, cy, Wd * .13); c.fillStyle = "#1eb4e8"; disc(c, -C * .12 + Wd * .045, cy, Wd * .11); c.fillStyle = "#ffffff"; for (let i = 0; i < 3; i++) star(c, C * (.08 + i * .13), cy, Wd * .04); }
+  },
+  uk(c, j, L, Wd) {     /* blue field, white-red cross arm along the body, a cross-bar at every emblem cell */
+    c.fillStyle = "#012169"; c.fillRect(-C / 2 - .5, -Wd / 2, C + 1, Wd);
+    c.fillStyle = "#ffffff"; c.fillRect(-C / 2 - .5, -Wd * .17, C + 1, Wd * .34); c.fillStyle = "#c8102e"; c.fillRect(-C / 2 - .5, -Wd * .1, C + 1, Wd * .2);
+    if (emblemCell(j)) { c.fillStyle = "#ffffff"; c.fillRect(-C * .17, -Wd / 2, C * .34, Wd); c.fillStyle = "#c8102e"; c.fillRect(-C * .1, -Wd / 2, C * .2, Wd); }
+  },
+  japan(c, j, L, Wd) { c.fillStyle = "#ffffff"; c.fillRect(-C / 2 - .5, -Wd / 2, C + 1, Wd); if (emblemCell(j)) { c.fillStyle = "#bc002d"; disc(c, 0, 0, Wd * .34); } },
+  brazil(c, j, L, Wd) {
+    c.fillStyle = "#009b3a"; c.fillRect(-C / 2 - .5, -Wd / 2, C + 1, Wd);
+    if (emblemCell(j)) { c.fillStyle = "#fedf00"; c.beginPath(); c.moveTo(-C / 2, 0); c.lineTo(0, -Wd * .46); c.lineTo(C / 2, 0); c.lineTo(0, Wd * .46); c.closePath(); c.fill(); c.fillStyle = "#002776"; disc(c, 0, 0, Wd * .24); }
+  },
+  turkey(c, j, L, Wd) {
+    c.fillStyle = "#e30a17"; c.fillRect(-C / 2 - .5, -Wd / 2, C + 1, Wd);
+    if (emblemCell(j)) { c.fillStyle = "#ffffff"; disc(c, -C * .1, 0, Wd * .3); c.fillStyle = "#e30a17"; disc(c, -C * .1 + Wd * .08, 0, Wd * .24); c.fillStyle = "#ffffff"; star(c, C * .2, 0, Wd * .13); }
+  }
+};
+const FlagTex = {       /* the head: the complete flag as one picture (3:2), drawn at 2x for sharpness */
   cache: {},
-  get(code) {               /* the flag as a picture the size of 2 cells (drawn at 2x for sharpness) */
+  head(code) {
     const key = code + ":" + C; if (this.cache[key]) return this.cache[key];
-    const cv2 = document.createElement("canvas"); cv2.width = Math.round(FLAG_CELLS * C * 2); cv2.height = Math.round(C * .92 * 2);
+    const cv2 = document.createElement("canvas"); cv2.width = Math.round(C * 1.5 * 2); cv2.height = Math.round(C * 2);
     FlagArt[code](cv2.getContext("2d"), cv2.width, cv2.height); return (this.cache[key] = cv2);
   }
 };
-/* draws the body cell by cell: every cell shows its half of the flag, flags stay upright on horizontal runs and turn with the body on vertical runs */
 function drawFlagBody(sn, pts, code) {
-  const tex = FlagTex.get(code), Wd = C * .92;
+  const Wd = C * .92, L = sn.length, art = LongFlag[code];
   cx.lineCap = "round"; cx.lineJoin = "round"; cx.beginPath(); pts.forEach((p, i) => i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1]));
   cx.strokeStyle = "#a5aab0"; cx.lineWidth = Wd + 6; cx.stroke();          /* thin light outline: dark stripes stay visible on the black board */
-  for (let i = sn.length - 1; i >= 0; i--) {                               /* tail to head */
-    const p = sn[i], nx = i > 0 ? sn[i - 1] : null, dx = nx ? nx.x - p.x : S.dir[0], dy = nx ? nx.y - p.y : S.dir[1];
-    let u = p.c % FLAG_CELLS, ang = 0;
-    if (dx === -1) u = FLAG_CELLS - 1 - u; else if (dy === 1) ang = Math.PI / 2; else if (dy === -1) ang = -Math.PI / 2;
-    cx.save(); cx.translate(p.x * C + C / 2, p.y * C + C / 2); cx.rotate(ang);
-    cx.drawImage(tex, u * tex.width / FLAG_CELLS, 0, tex.width / FLAG_CELLS, tex.height, -C / 2 - .5, -Wd / 2, C + 1, Wd);
-    cx.restore();
+  for (let i = L - 1; i >= 1; i--) {                                       /* tail up to the cell behind the head */
+    const p = sn[i], nx = sn[i - 1], dx = nx.x - p.x, dy = nx.y - p.y;
+    cx.save(); cx.translate(p.x * C + C / 2, p.y * C + C / 2);
+    if (dx === -1) cx.scale(-1, 1); else if (dy === 1) cx.rotate(Math.PI / 2); else if (dy === -1) cx.rotate(-Math.PI / 2);   /* flag stays upright when going left or right */
+    art(cx, L - 1 - i, L, Wd); cx.restore();
   }
+  const hd = S.dir, fx = sn[0].x * C + C / 2 + hd[0] * C * .12, fy = sn[0].y * C + C / 2 + hd[1] * C * .12, hw = C * 1.5, hh = C;
+  cx.fillStyle = "#e8eaed"; cx.fillRect(fx - hw / 2 - 3, fy - hh / 2 - 3, hw + 6, hh + 6);       /* head = the whole flag, upright, a little bigger than the body */
+  cx.drawImage(FlagTex.head(code), fx - hw / 2, fy - hh / 2, hw, hh);
+  return { fx, fy, hw, hh };
 }
 
 /* ---------- drawing (limited to about 30 fps to save battery) ---------- */
@@ -250,8 +283,15 @@ function draw(t) {
       cx.fill();
     }
     const px = pts[0][0], py = pts[0][1], d = S.dir, ex = -d[1], ey = d[0];
-    cx.fillStyle = "#ff2fa8"; for (const s of [-1, 1]) { cx.beginPath(); cx.arc(px + d[0] * 7 * k + ex * s * 9 * k, py + d[1] * 7 * k + ey * s * 9 * k, 8 * k, 0, 7); cx.fill(); }
-    cx.fillStyle = "#fff"; for (const s of [-1, 1]) { cx.beginPath(); cx.arc(px + d[0] * 9 * k + ex * s * 9 * k, py + d[1] * 9 * k + ey * s * 9 * k, 3 * k, 0, 7); cx.fill(); }
+    if (sk.flag && FlagArt[sk.flag]) {          /* eyes on the flag head so it still looks like a snake */
+      const horiz = d[0] !== 0, hw = C * 1.5, hh = C, fx = px + d[0] * C * .12, fy = py + d[1] * C * .12, fwd = (horiz ? hw : hh) * .3, spr = (horiz ? hh : hw) * .26;
+      for (const s of [-1, 1]) { const x = fx + d[0] * fwd + ex * s * spr, y = fy + d[1] * fwd + ey * s * spr;
+        cx.fillStyle = "#ffffff"; cx.beginPath(); cx.arc(x, y, C * .12, 0, 7); cx.fill(); cx.lineWidth = 2; cx.strokeStyle = "#222"; cx.stroke();
+        cx.fillStyle = "#111"; cx.beginPath(); cx.arc(x + d[0] * C * .035, y + d[1] * C * .035, C * .06, 0, 7); cx.fill(); }
+    } else {
+      cx.fillStyle = "#ff2fa8"; for (const s of [-1, 1]) { cx.beginPath(); cx.arc(px + d[0] * 7 * k + ex * s * 9 * k, py + d[1] * 7 * k + ey * s * 9 * k, 8 * k, 0, 7); cx.fill(); }
+      cx.fillStyle = "#fff"; for (const s of [-1, 1]) { cx.beginPath(); cx.arc(px + d[0] * 9 * k + ex * s * 9 * k, py + d[1] * 9 * k + ey * s * 9 * k, 3 * k, 0, 7); cx.fill(); }
+    }
   }
   S.fx = S.fx.filter(f => f.u > now);
   for (const f of S.fx) { const q = (f.u - now) / 700;
